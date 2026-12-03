@@ -1,0 +1,13 @@
+*.exe
+private/**
+out/**
+*.dll
+*.out
+*.dylib
+*.so
+.vs/**
+build/**
+.cache/**
+compile_commands.json
+.vscode/**
+.idea/**
