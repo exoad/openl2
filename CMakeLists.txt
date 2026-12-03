@@ -40,6 +40,13 @@ if(OPENL2_BUILD_TESTS)
   target_compile_options(test_openl2 PRIVATE ${OPENL2_WARN})
   add_test(NAME openl2 COMMAND test_openl2)
 
+  foreach(t health host floor)
+    add_executable(test_${t} tests/test_${t}.cxx)
+    target_link_libraries(test_${t} PRIVATE openl2)
+    target_compile_options(test_${t} PRIVATE ${OPENL2_WARN})
+    add_test(NAME ${t} COMMAND test_${t})
+  endforeach()
+
   add_executable(test_no_global_names tests/test_no_global_names.cxx)
   target_link_libraries(test_no_global_names PRIVATE openl2)
   target_compile_options(test_no_global_names PRIVATE ${OPENL2_WARN})
@@ -85,7 +92,8 @@ if(OPENL2_INSTALL)
   include(CMakePackageConfigHelpers)
 
   install(TARGETS openl2 EXPORT openl2Targets)
-  install(FILES include/openl2.hxx include/openl2_types.hxx
+  install(FILES include/openl2.hxx include/openl2_types.hxx include/openl2_health.hxx
+    include/openl2_host.hxx include/openl2_floor.hxx
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
   install(EXPORT openl2Targets NAMESPACE openl2:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/openl2)
 
