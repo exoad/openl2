@@ -1,12 +1,11 @@
-// A capture of the real L2 (YS-L2, fw 2.8.11.1): the first 4 point packets
-// exactly as they arrived, and what an independent Python decoder of the SDK's
-// math made of them.
 #pragma once
 
 #include "openl2_types.hxx"
 
 namespace l2fixture
 {
+  using namespace openl2;
+
   constexpr Size PACKETS = 4;
   constexpr Size PACKET_BYTES = 1044;
 
@@ -285,13 +284,12 @@ namespace l2fixture
       }},
   }};
 
-  // Points the Python decoder kept per packet, and three of them to the micron.
   constexpr Array<Size, PACKETS> KEPT = {0, 287, 275, 254};
 
   struct Golden
   {
       Size packet;
-      Size index;      // j, the point's slot in the packet
+      Size index;
       Float64 x;
       Float64 y;
       Float64 z;

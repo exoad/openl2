@@ -8,17 +8,51 @@
 
 A header-only C++20 decoder and command builder for the L2's UDP protocol, with a Linux example. No ROS, no vendor library: standard C++ only.
 
+Requirements: a C++20 compiler with `std::bit_cast` (GCC 11 or newer, Clang 14 or newer) and, to build the tests, CMake 3.21 or newer.
+
 ## Why it exists
 
 - Unitree's ROS 2 driver resets the work mode to 0 on every start, which drops the 6 degrees below the horizon; this sets mode 1 and keeps it.
 - The IMU quaternion on the wire is $(w, x, y, z)$; the ROS 2 node publishes the $w$ slot as $x$.
-- The lidar's own stamps run at about half real time, $t_\text{real} \approx 2\,t_\text{lidar}$, and drift with temperature; the example stamps each packet with the host's monotonic clock on receipt.
+- The lidar's own stamps, measured without a time sync frame, run at about half real time, $t_\text{real} \approx 2\,t_\text{lidar}$, and drift with temperature; the example stamps each packet with the host's monotonic clock on receipt.
 - Unitree's ROS 2 driver never sends standby, so the lidar keeps spinning after it exits; the example sends it on Ctrl-C.
 - The protocol header says the CRC covers header and data; the lidar checks the data only, and that is what this sends.
 
+## Use
+
+Start the lidar and print each sweep's point count:
+
+```cpp
+#include "openl2.hxx"
+...
+int main()
+{
+  const int fd = socket(AF_INET, SOCK_DGRAM, 0);
+  sockaddr_in addr = {};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(openl2::HOST_PORT);
+  bind(fd, (sockaddr*)&addr, sizeof addr);
+  addr.sin_port = htons(openl2::LIDAR_PORT);
+  inet_pton(AF_INET, openl2::LIDAR_IP, &addr.sin_addr);
+  const auto go = openl2::start();
+  sendto(fd, go.data(), go.size(), 0, (sockaddr*)&addr, sizeof addr);
+  std::uint8_t buf[openl2::MAX_DATAGRAM_BYTES];
+  openl2::Decoded sweep;
+  for(;;)
+  {
+    const ssize_t n = recv(fd, buf, sizeof buf, 0);
+    openl2::eachPacket(buf, n, [&](const std::uint8_t* p, std::size_t len) {
+      if(openl2::readPoints(p, len, sweep)) std::printf("%zu points\n", sweep.kept);
+    });
+  }
+}
+```
+
+The full example, with the work mode and standby, is `examples/read.cxx`.
+
 ## Points
 
-Each packet carries raw ranges $n$ and the unit's calibration. A range is $r = s\,(n + n_0)$, then with the vertical angle $\alpha$, the horizontal angle $\theta$ and the mount angles $\beta, \xi$:
+Each packet carries raw ranges $n$ and the unit's calibration (`Sweep::calib`). A range is $r = s\,(n + n_0)$, where $s$ is `rangeScale` and $n_0$ is `rangeBiasMm`. The vertical angle $\alpha$ starts at `angleMinRad` plus `alphaBiasRad` and steps by `angleIncrementRad`; the horizontal angle $\theta$ starts at `hAngleStartRad` plus `thetaBiasRad` and steps by `hAngleStepRad`. The mount angles are $\beta$ (`betaRad`) and $\xi$ (`xiRad`), and the offsets are $d_b$ (`bAxisM`) and $d_a$ (`aAxisM`):
 
 $$
 \begin{aligned}
@@ -42,7 +76,20 @@ cmake -S . -B build && cmake --build build
 ./build/openl2_read    # host needs 192.168.1.2; the lidar is 192.168.1.62
 ```
 
-The tests run against a short real capture from an L2 (`tests/l2_turns.l2cap`).
+To use it from another CMake project, install it and link the target (the version is 0.1.0):
+
+```sh
+cmake --install build --prefix /usr/local
+```
+
+```cmake
+find_package(openl2 0.1 REQUIRED)
+target_link_libraries(app PRIVATE openl2::openl2)
+```
+
+`add_subdirectory` and `FetchContent` work the same way and skip the tests. They also skip the install rules; if your own library installs an export that links `openl2::openl2`, configure with `-DOPENL2_INSTALL=ON`.
+
+The tests run against a short real capture from an L2 (`tests/fixtures/l2_turns.l2cap`).
 
 The packet layouts follow Unitree's unilidar_sdk2 (BSD 3-Clause; its notice is kept in the header).
 

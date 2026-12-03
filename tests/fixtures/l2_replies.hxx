@@ -1,17 +1,11 @@
-// The real L2's answers, byte for byte as they came off the wire (YS-L2, fw
-// 2.8.11.1). Written down by hand from the L2 configuration read and from a capture
-// of it; nothing here was
-// built by the code it tests.
 #pragma once
 
 #include "openl2_types.hxx"
 
 namespace l2replies
 {
-  // THE ANSWER TO A CONFIG GET: ONE 68-byte datagram of two packets. First the
-  // work-mode report - type 107, 28 bytes, mode 5 as the unit came (wide FOV, IMU
-  // off), crc 0x169A2F2E over the mode's 4 bytes - then an ACK: packet type 2000,
-  // cmd 6, value 0, status 1, its crc over its 16 data bytes.
+  using namespace openl2;
+
   constexpr Array<UInt8, 68> CONFIG_REPLY = {
       0x55, 0xAA, 0x05, 0x0A, 0x6B, 0x00, 0x00, 0x00, 0x1C, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00,
       0x2E, 0x2F, 0x9A, 0x16, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x55, 0xAA, 0x05, 0x0A,
@@ -21,17 +15,11 @@ namespace l2replies
   };
   constexpr Size REPORT_BYTES = 28;
 
-  // The report after setting mode 1. Bytes 12 to 19, the mode and its crc, are as
-  // the unit sent them; the rest, not written down that day, are the mode-5
-  // report's, as no other byte of a report carries anything.
   constexpr Array<UInt8, 28> REPORT_MODE_1 = {
       0x55, 0xAA, 0x05, 0x0A, 0x6B, 0x00, 0x00, 0x00, 0x1C, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
       0x79, 0xB8, 0xF8, 0x99, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
   };
 
-  // The standby's ACK from the capture's end, datagram 7286: packet type 100,
-  // cmd 2, value 0 though 1 was sent, status 1. It came packed behind a point
-  // packet still running on, one datagram of 1084 bytes.
   constexpr Array<UInt8, 40> STANDBY_ACK = {
       0x55, 0xAA, 0x05, 0x0A, 0x65, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x64, 0x00, 0x00, 0x00,
       0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0xAF, 0x73, 0x4C, 0x55,

@@ -1,12 +1,3 @@
-// openl2_read: start a Unitree L2, read its point and IMU packets, stamp each one with
-// the host's monotonic clock on receipt, print a line per revolution, and put the
-// lidar in standby on Ctrl-C. Linux only (POSIX UDP).
-//
-// The lidar sits at 192.168.1.62 and sends to 192.168.1.2:6201, so give this
-// machine that address. Work mode 1 keeps the 192 degree sweep, the 6 degrees
-// below the horizon included, with the IMU on. A mode is kept by the lidar and
-// applies after a restart: if it reports another mode, this sets mode 1, resets
-// it, and exits; run it again once the lidar is back up.
 #include "openl2.hxx"
 
 #include <arpa/inet.h>
@@ -18,6 +9,8 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+
+using namespace openl2;
 
 namespace
 {
@@ -49,7 +42,6 @@ namespace
       sendto(fd, data, len, 0, reinterpret_cast<const sockaddr*>(&to), sizeof(to));
   }
 
-  // Waits up to ms for one datagram; returns its length, 0 on timeout.
   Size receive(Int32 fd, UInt8* buf, Size cap, Int32 ms)
   {
       pollfd p = {fd, POLLIN, 0};
@@ -61,7 +53,6 @@ namespace
       return n > 0 ? static_cast<Size>(n) : 0;
   }
 
-  // Asks for the work mode the lidar keeps; false if it does not answer in time.
   Bool readMode(Int32 fd, const sockaddr_in& lidar, UInt32& mode)
   {
       const openl2::Frame ask = openl2::configGetFrame();
@@ -136,7 +127,7 @@ Int32 main()
 
     UniqPtr<openl2::Decoded> sweep = makeUniq<openl2::Decoded>();
     Revolution rev;
-    Array<UInt8, 4096> buf = {};
+    Array<UInt8, openl2::MAX_DATAGRAM_BYTES> buf = {};
     while(stopRequested == 0)
     {
         const Size n = receive(fd, buf.data(), buf.size(), 200);

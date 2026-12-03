@@ -1,10 +1,8 @@
-// openl2: the L2's wire protocol against bytes worked out somewhere else. The
-// golden packets below came from a Python reimplementation run beside the SDK's
-// own crc32 loop, not from this header, so a test cannot pass by agreeing with
-// itself.
 #include "openl2_types.hxx"
 
 #include "openl2.hxx"
+
+using namespace openl2;
 
 #include "fixtures/l2_points.hxx"
 #include "fixtures/l2_replies.hxx"
@@ -33,7 +31,6 @@ static Void check(Bool ok, const Char* what)
 
 namespace
 {
-  // 55 AA 05 0A | 64 00 00 00 | 20 00 00 00 | 02 00 00 00 | 01 00 00 00 | crc | 0 | 0 0 | 00 FF
   constexpr Array<UInt8, 32> GOLDEN_STANDBY = {
       0x55, 0xAA, 0x05, 0x0A, 0x64, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
       0x01, 0x00, 0x00, 0x00, 0x71, 0xBF, 0xBB, 0x9F, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
@@ -43,16 +40,11 @@ namespace
       0x00, 0x00, 0x00, 0x00, 0x14, 0xD8, 0x07, 0x27, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
   };
 
-  // The version request is the OTHER family: type 2000 and cmd 4, as the SDK's
-  // compiled sendRequestOfLidarVersion builds it - not USER_CMD_VERSION_GET.
   constexpr Array<UInt8, 32> GOLDEN_VERSION = {
       0x55, 0xAA, 0x05, 0x0A, 0xD0, 0x07, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
       0x00, 0x00, 0x00, 0x00, 0x93, 0xD1, 0x68, 0xE1, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
   };
 
-  // THE BUILD REFUSES A WRONG PACKET. Every function here is constexpr, so the
-  // bytes are checked before anything runs - a standby that went out with the
-  // wrong CRC would leave a lidar whining with nothing to say why.
   static_assert(openl2::standby() == GOLDEN_STANDBY, "standby is not the packet the SDK sends");
   static_assert(openl2::start() == GOLDEN_START, "start is not the packet the SDK sends");
   static_assert(
@@ -60,8 +52,6 @@ namespace
       "the version request is not the SDK's"
   );
 
-  // The standard CRC-32 check value, from the definition of the algorithm and
-  // not from this code: "123456789" is 0xCBF43926.
   constexpr Array<UInt8, 9> CHECK_TEXT = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
   static_assert(openl2::crc32(CHECK_TEXT.data(), CHECK_TEXT.size()) == 0xCBF43926u);
 
@@ -73,9 +63,6 @@ namespace
       check(openl2::start() == GOLDEN_START, "and so is start");
       check(s.size() == openl2::USER_CMD_BYTES, "32 bytes, the size the header states");
 
-      // THE CRC IS OVER THE DATA ALONE, which is what the protocol header's
-      // comment gets wrong. Taken over the header and the data it is a
-      // different number, and the lidar answers that with ACK_CRC_ERROR.
       const UInt32 dataOnly = openl2::crc32(s.data() + 12, 8);
       const UInt32 headAndData = openl2::crc32(s.data(), 20);
       check(openl2::readU32(s.data() + 20) == dataOnly, "the tail's crc covers the 8 data bytes");
@@ -87,7 +74,6 @@ namespace
       check(openl2::tailClosed(s.data(), s.size()), "  with the tail closed");
   }
 
-  // An ACK as the lidar would send one, built by hand from the protocol header.
   Array<UInt8, 40> ack(UInt32 status)
   {
       Array<UInt8, 40> a = {};
@@ -125,8 +111,6 @@ namespace
       );
       check(Str(openl2::ackStatusName(a.status)) == "CRC error", "  and is named");
 
-      // What must NOT read as an ACK: a truncated one, one with the wrong type,
-      // one whose stated size disagrees with the datagram.
       check(!openl2::readAck(good.data(), 39, a), "a truncated ACK is refused");
       Array<UInt8, 40> wrongType = good;
       openl2::writeU32(wrongType.data() + 4, openl2::TYPE_IMU);
@@ -166,8 +150,6 @@ namespace
       check(openl2::readHeader(q.data(), q.size(), h), "and reads back");
       check(h.type == openl2::TYPE_COMMAND, "  as a type-2000 command, not a user command");
 
-      // A reply as the protocol header lays one out. The name is padded with
-      // GARBAGE after its terminator, which must not reach the reader.
       Array<UInt8, 104> r = {};
       for(Size i = 0; i < 4; ++i)
       {
@@ -187,7 +169,7 @@ namespace
       {
           r[20 + i] = static_cast<UInt8>(NAME[i]);
       }
-      r[23] = 'X';   // after the terminator at 22
+      r[23] = 'X';
       r[102] = 0x00;
       r[103] = 0xFF;
       openl2::Version v;
@@ -203,9 +185,6 @@ namespace
 
 namespace
 {
-  // AGAINST THE REAL L2. l2fixture holds the first four point packets the unit
-  // sent, byte for byte, and what an independent Python decoder of the SDK's
-  // math made of them - so this cannot pass by the C++ agreeing with itself.
   Void testRealPoints()
   {
       std::printf("\n-- the real lidar's own packets --\n");
@@ -237,7 +216,6 @@ namespace
           "  every one's crc is over its data alone - over header and data, none matches"
       );
 
-      // The stream opens with a packet whose every range is 0.
       openl2::Decoded d0;
       d0.kept = 99;
       check(
@@ -249,8 +227,6 @@ namespace
           "  though it states 300 slots, so an empty packet is not a short one"
       );
 
-      // Each golden point to a tenth of a millimeter. The SDK works in float and
-      // this in double; both agree with Python's double far inside this.
       constexpr Float64 TOLERANCE_M = 1e-4;
       Size matched = 0;
       Float64 worst = 0.0;
@@ -262,8 +238,6 @@ namespace
           {
               continue;
           }
-          // Matched by SLOT, the ray the golden names, and not by nearness: a
-          // nearest-point search could pass on the wrong point.
           for(Size k = 0; k < dec.kept; ++k)
           {
               if(dec.points[k].slot != g.index)
@@ -303,8 +277,6 @@ namespace
       );
       check(dec.kept == 7, "  and touches nothing");
 
-      // The 1036 the protocol header's @note claims is not a point packet on
-      // this firmware; the real one is 1044.
       check(
           openl2::POINT_PACKET_BYTES == 1044,
           "a point packet is 1044 bytes, not the header's 1036"
@@ -328,11 +300,6 @@ namespace
 
 namespace
 {
-  // THE REST OF THE COMMANDS, from the SDK's DISASSEMBLY and checksummed in Python
-  // with zlib, not from this header.
-  //
-  // setLidarWorkMode: 55 AA 05 0A | D2 07 00 00, type 2002 and NOT the header's
-  // 107 | 1C 00 00 00, 28 bytes | the mode | crc of the mode's 4 bytes | 0 | 00 FF
   constexpr Array<UInt8, 28> GOLDEN_WORK_MODE_0 = {
       0x55, 0xAA, 0x05, 0x0A, 0xD2, 0x07, 0x00, 0x00, 0x1C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
       0x1C, 0xDF, 0x44, 0x21, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
@@ -341,38 +308,30 @@ namespace
       0x55, 0xAA, 0x05, 0x0A, 0xD2, 0x07, 0x00, 0x00, 0x1C, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00,
       0x4B, 0x48, 0x26, 0xAE, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
   };
-  // 0x17: every bit but serial.
   constexpr Array<UInt8, 28> GOLDEN_WORK_MODE_ALL_SAFE = {
       0x55, 0xAA, 0x05, 0x0A, 0xD2, 0x07, 0x00, 0x00, 0x1C, 0x00, 0x00, 0x00, 0x17, 0x00, 0x00, 0x00,
       0x3A, 0xB0, 0x8A, 0xEC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
   };
-  // resetLidar: user command 1, value 1.
   constexpr Array<UInt8, 32> GOLDEN_RESET = {
       0x55, 0xAA, 0x05, 0x0A, 0x64, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
       0x01, 0x00, 0x00, 0x00, 0x92, 0xB8, 0x34, 0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
   };
-  // User command 6, value 0: no SDK function sends it, so no disassembly backs the value.
   constexpr Array<UInt8, 32> GOLDEN_CONFIG_GET = {
       0x55, 0xAA, 0x05, 0x0A, 0x64, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00,
       0x00, 0x00, 0x00, 0x00, 0xEE, 0xD6, 0x4D, 0xA3, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
   };
-  // sendRequestOfLidarParam: type 2000, cmd 3, value 3.
   constexpr Array<UInt8, 32> GOLDEN_PARAM = {
       0x55, 0xAA, 0x05, 0x0A, 0xD0, 0x07, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,
       0x03, 0x00, 0x00, 0x00, 0x64, 0x77, 0x18, 0xF9, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
   };
-  // sendRequestOfTimeDelay's frame: type 2000, cmd 6, its count - here 1. The
-  // SDK's own first probe carries 101 (LATENCY_SEQ_START); the shape is the same.
   constexpr Array<UInt8, 32> GOLDEN_LATENCY_1 = {
       0x55, 0xAA, 0x05, 0x0A, 0xD0, 0x07, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00,
       0x01, 0x00, 0x00, 0x00, 0x8B, 0xB1, 0xF1, 0x1B, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
   };
-  // syncLidarTimeStamp at the README's 1730191291.304411172: type 106, sec, nsec.
   constexpr Array<UInt8, 32> GOLDEN_TIME_STAMP = {
       0x55, 0xAA, 0x05, 0x0A, 0x6A, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0xBB, 0x9F, 0x20, 0x67,
       0x24, 0xF2, 0x24, 0x12, 0x1F, 0xB2, 0xC1, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
   };
-  // User command 7 with 1 and with 0; what either means is known to nobody here.
   constexpr Array<UInt8, 32> GOLDEN_AUTO_STANDBY_ON = {
       0x55, 0xAA, 0x05, 0x0A, 0x64, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00,
       0x01, 0x00, 0x00, 0x00, 0x15, 0xB1, 0x5B, 0xD7, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
@@ -405,8 +364,6 @@ namespace
   static_assert(openl2::autoStandbyFrame(1).value() == GOLDEN_AUTO_STANDBY_ON);
   static_assert(openl2::autoStandbyFrame(0).value() == GOLDEN_AUTO_STANDBY_OFF);
 
-  // THE SERIAL BIT IS REFUSED BEFORE ANYTHING RUNS. A lidar sent it stops talking
-  // Ethernet at its next restart, and nothing on this cable can undo that.
   static_assert(
       !openl2::workModeFrame(openl2::WORK_SERIAL).has_value(),
       "a work mode with the serial bit must never be built"
@@ -528,8 +485,6 @@ namespace
           "  and nothing else, since nobody says what a value means"
       );
 
-      // THE LATENCY ACK. The SDK matches cmd_type 6 and its count; a config get's
-      // ACK carries cmd_type 6 too, from the other family, and must not pass.
       openl2::Ack a;
       a.packetType = openl2::TYPE_COMMAND;
       a.cmdType = openl2::CMD_LATENCY;
@@ -551,8 +506,6 @@ namespace
       );
       cfg.cmdValue = 0;
       check(!openl2::answersLatency(cfg, 101), "  not even with value 0");
-      // Value 0 stands for the count only from the second family: the ACK of a
-      // clock sync, type 106, says nothing of which cmd it carried.
       openl2::Ack stamped = unechoed;
       stamped.packetType = openl2::TYPE_TIME_STAMP;
       check(
@@ -569,9 +522,6 @@ namespace
 
 namespace
 {
-  // THE README'S FIRST IMU SAMPLE as a packet: seq 87, 1730191291.304411172, its
-  // four quaternion words in wire order, gyro and accel. Laid out and checksummed
-  // in Python from LidarImuDataPacket, not from readImu.
   constexpr Array<UInt8, 80> GOLDEN_IMU = {
       0x55, 0xAA, 0x05, 0x0A, 0x68, 0x00, 0x00, 0x00, 0x50, 0x00, 0x00, 0x00, 0x57, 0x00, 0x00, 0x00,
       0x38, 0x00, 0x00, 0x00, 0xBB, 0x9F, 0x20, 0x67, 0x24, 0xF2, 0x24, 0x12, 0xBE, 0x9F, 0xBA, 0xBE,
@@ -580,8 +530,6 @@ namespace
       0xB1, 0x50, 0x19, 0x41, 0x8C, 0x0A, 0x1D, 0xAB, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF,
   };
 
-  // Counted from the header's structs: FrameHeader, DataInfo, four floats, three,
-  // three, FrameTail. The @note says 156.
   static_assert(openl2::IMU_PACKET_BYTES == 12 + 16 + 4 * 4 + 3 * 4 + 3 * 4 + 12);
   static_assert(openl2::IMU_PACKET_BYTES == 80);
 
@@ -624,7 +572,6 @@ namespace
           "  its crc is over the 56 data bytes, not the header too"
       );
 
-      // What must not read as an IMU sample, each touching nothing.
       openl2::Imu untouched;
       untouched.seq = 999;
       auto crc = GOLDEN_IMU;
@@ -663,8 +610,6 @@ namespace
       );
       check(untouched.seq == 999, "  and none of them wrote a thing");
 
-      // The real unit's point packets carry 0 or their own type in msg_type_check,
-      // so nothing may read it.
       auto marked = GOLDEN_IMU;
       openl2::writeU32(marked.data() + 72, openl2::TYPE_IMU);
       openl2::Imu m;
@@ -679,9 +624,6 @@ namespace
       );
   }
 
-  // A packet whole in every way the header can say - its stated size, a closed
-  // tail, a good crc over its data - at any length. What refuses one of these at
-  // the wrong length is the reader's own length check and nothing else.
   [[nodiscard]] Vec<UInt8> wholePacket(UInt32 type, Size bytes)
   {
       Vec<UInt8> p(bytes, 0);
@@ -726,7 +668,6 @@ namespace
           openl2::TYPE_POINT_2D,
           openl2::POINT_2D_PACKET_BYTES
       );
-      // 5528 is what the protocol header's own comment says a 2D packet is.
       const Vec<UInt8> twoHeader = wholePacket(openl2::TYPE_POINT_2D, 5528);
       check(
           openl2::readPoints2D(twoRight.data(), twoRight.size(), *d2),
@@ -747,8 +688,6 @@ namespace
       );
   }
 
-  // THE QUATERNION ORDER, decided by the README's own sample: a level lidar's
-  // orientation must agree with its gravity.
   Void testQuaternionOrder()
   {
       std::printf("\n-- the quaternion is (w, x, y, z): the README's sample says so --\n");
@@ -764,7 +703,6 @@ namespace
           return;
       }
       const Opt<Float64> right = openl2::gravityErrorRad(s);
-      // The same four words taken as the example's printf labels them, (x, y, z, w).
       openl2::Imu xyzw = s;
       xyzw.quatWxyz = {s.quatWxyz[3], s.quatWxyz[0], s.quatWxyz[1], s.quatWxyz[2]};
       const Opt<Float64> wrong = openl2::gravityErrorRad(xyzw);
@@ -782,13 +720,11 @@ namespace
           "read w last, as the example's label has it, it is tens of degrees out"
       );
 
-      // The README's second sample, seq 88, says the same.
       openl2::Imu next;
       next.quatWxyz = {-0.3646f, 0.0077f, 0.0099f, 0.9293f};
       next.accel = {0.1608f, 0.3222f, 9.7098f};
       check(openl2::gravityAgrees(next), "  and so does its second sample");
 
-      // The geometry on its own, with nothing from the README: which way up is.
       openl2::Imu level;
       level.accel = {0.0f, 0.0f, 9.81f};
       const Opt<Float64> flat = openl2::gravityErrorRad(level);
@@ -800,8 +736,6 @@ namespace
           ninety.has_value() && std::fabs(degrees(*ninety) - 90.0) < 1e-6,
           "  gravity along +X instead: 90 deg"
       );
-      // A quarter turn about X takes the IMU's +Y to the world's up, so a still
-      // IMU turned so reads gravity's reaction along its own +Y.
       openl2::Imu rolled;
       const Float32 h = static_cast<Float32>(std::sqrt(0.5));
       rolled.quatWxyz = {h, h, 0.0f, 0.0f};
@@ -810,7 +744,6 @@ namespace
       rolled.accel = {0.0f, -9.81f, 0.0f};
       check(!openl2::gravityAgrees(rolled), "  and gravity along -Y is 180 deg out");
 
-      // AN IMU THAT IS OFF SENDS ZEROS, and zeros must never read as agreement.
       openl2::Imu zeros;
       zeros.quatWxyz = {0.0f, 0.0f, 0.0f, 0.0f};
       check(
@@ -840,7 +773,6 @@ namespace
       openl2::writeU32(p, std::bit_cast<UInt32>(v));
   }
 
-  // THE FOUR InsideState FIELDS readPoints used to skip, at their offsets.
   Void testSweepHead()
   {
       std::printf("\n-- the point packet's inside state --\n");
@@ -863,7 +795,6 @@ namespace
       check(std::fabs(s.apdVoltageV - 149.4118f) < 1e-3f, "  the APD at 149.41 V");
       check(std::fabs(s.laserVoltageV - 49.822f) < 1e-3f, "  the laser at 49.82 V");
 
-      // A distinct value at each offset, so two fields swapped cannot pass.
       auto marked = real;
       UInt8* d = marked.data() + openl2::HEADER_BYTES;
       writeF32(d + 24, 7.5f);
@@ -873,6 +804,10 @@ namespace
       writeF32(d + 40, 150.75f);
       writeF32(d + 44, 49.5f);
       writeF32(d + 48, 33.0f);
+      openl2::writeU32(
+          marked.data() + marked.size() - openl2::TAIL_BYTES,
+          openl2::crc32(d, marked.size() - openl2::HEADER_BYTES - openl2::TAIL_BYTES)
+      );
       openl2::Decoded m;
       check(
           openl2::readPoints(marked.data(), marked.size(), m),
@@ -898,12 +833,6 @@ namespace
 {
   constexpr Float32 QUARTER = 1.57079632679489661923f;
 
-  // A 2D packet laid out from Lidar2DPointData by hand, its CRC and all. Chosen so
-  // the answers can be worked on paper: alpha starts a quarter turn up and steps
-  // a quarter turn, so the rays run along +Z, -Y, -Z, +Y in turn. angle_min and
-  // the bias do NOT cancel, so a decoder that drops either one, or both, puts
-  // every ray a turn-fraction off. b_axis, beta and xi are set, and the 2D
-  // transform must ignore them, as the SDK's does.
   [[nodiscard]] Vec<UInt8> packet2D(UInt32 pointNum)
   {
       Vec<UInt8> p(openl2::POINT_2D_PACKET_BYTES, 0);
@@ -914,33 +843,33 @@ namespace
       openl2::writeU32(p.data() + 4, openl2::TYPE_POINT_2D);
       openl2::writeU32(p.data() + 8, static_cast<UInt32>(p.size()));
       UInt8* d = p.data() + 12;
-      openl2::writeU32(d + 0, 41);        // seq
-      openl2::writeU32(d + 4, 5512);      // payload_size
-      writeF32(d + 40, 149.5f);             // apd_voltage
-      writeF32(d + 52, 0.05f);              // a_axis_dist
-      writeF32(d + 56, 0.9f);               // b_axis_dist, which 2D drops
-      writeF32(d + 64, 0.25f);              // alpha_angle_bias
-      writeF32(d + 68, 0.3f);               // beta_angle, dropped
-      writeF32(d + 72, 0.2f);               // xi_angle, dropped
-      writeF32(d + 76, -300.0f);            // range_bias, mm
-      writeF32(d + 80, 0.001f);             // range_scale
-      writeF32(d + 84, 0.0046f);            // scan_period
-      writeF32(d + 88, 0.05f);              // range_min
-      writeF32(d + 92, 30.0f);              // range_max
-      writeF32(d + 96, QUARTER - 0.25f);    // angle_min: with the bias, alpha starts at +Z
-      writeF32(d + 100, QUARTER);           // angle_increment
-      writeF32(d + 104, 8e-6f);             // time_increment
+      openl2::writeU32(d + 0, 41);
+      openl2::writeU32(d + 4, 5512);
+      writeF32(d + 40, 149.5f);
+      writeF32(d + 52, 0.05f);
+      writeF32(d + 56, 0.9f);
+      writeF32(d + 64, 0.25f);
+      writeF32(d + 68, 0.3f);
+      writeF32(d + 72, 0.2f);
+      writeF32(d + 76, -300.0f);
+      writeF32(d + 80, 0.001f);
+      writeF32(d + 84, 0.0046f);
+      writeF32(d + 88, 0.05f);
+      writeF32(d + 92, 30.0f);
+      writeF32(d + 96, QUARTER - 0.25f);
+      writeF32(d + 100, QUARTER);
+      writeF32(d + 104, 8e-6f);
       openl2::writeU32(d + 108, pointNum);
       const auto range = [&](Size slot, UInt32 raw) {
           p[12 + 112 + 2 * slot] = static_cast<UInt8>(raw & 0xFFu);
           p[12 + 112 + 2 * slot + 1] = static_cast<UInt8>(raw >> 8);
       };
-      range(0, 2300);      // 2.0 m along +Z
-      range(1, 1300);      // 1.0 m along -Y
-      range(3, 40300);     // 40 m: past range_max
-      range(4, 320);       // 2 cm: short of range_min
-      range(6, 1800);      // 1.5 m along -Z, seven quarter turns on
-      range(1799, 1300);   // 1.0 m along +Y, the last slot: 1800 quarters, whole turns
+      range(0, 2300);
+      range(1, 1300);
+      range(3, 40300);
+      range(4, 320);
+      range(6, 1800);
+      range(1799, 1300);
       for(Size j = 0; j < openl2::POINTS_2D_PER_PACKET; ++j)
       {
           p[12 + 3712 + j] = static_cast<UInt8>(j % 251 + 1);
@@ -956,12 +885,9 @@ namespace
       return p.x == 0.0f && std::fabs(p.y - y) < tol && std::fabs(p.z - z) < tol;
   }
 
-  // Counted from Lidar2DPointData: DataInfo, LidarInsideState, LidarCalibParam,
-  // six floats and point_num, 1800 u16 ranges, 1800 u8 intensities.
   static_assert(
       openl2::POINT_2D_PACKET_BYTES == 12 + 16 + 9 * 4 + 8 * 4 + 7 * 4 + 1800 * 2 + 1800 + 12
   );
-  // And what the compiled runParse copies of a type-103 packet.
   static_assert(openl2::POINT_2D_PACKET_BYTES == 0x15A0);
 
   Void test2D()
@@ -1022,7 +948,6 @@ namespace
           "point_num 6: the slots past it are not read"
       );
 
-      // What must not read as one.
       Vec<UInt8> bad = p;
       bad[12 + 112] ^= 0x01u;
       check(
@@ -1052,12 +977,9 @@ namespace
 
 namespace
 {
-  // The real unit's answers, as they came off the wire (fixtures/l2_replies.hxx).
   constexpr const auto& REAL_CONFIG_REPLY = l2replies::CONFIG_REPLY;
   constexpr const auto& REAL_REPORT_MODE_1 = l2replies::REPORT_MODE_1;
 
-  // The walk, and the reading, done by the compiler: a reader that took the
-  // datagram as one packet does not build.
   static_assert(
       openl2::eachPacket(
           REAL_CONFIG_REPLY.data(),
@@ -1131,8 +1053,6 @@ namespace
           "taken whole, as one packet, the datagram reads as neither"
       );
 
-      // THE HAZARD, in the real bytes: nothing tells this ACK from a latency
-      // probe's unechoed one, so the two are never in flight together.
       check(
           openl2::answersLatency(a, openl2::LATENCY_SEQ_START + 1),
           "the config get's real ACK passes for the answer to a latency probe"
@@ -1183,7 +1103,6 @@ namespace
       const openl2::Walked one = count(point.data(), point.size());
       check(one.packets == 1 && one.leftover == 0, "one real point packet: one packet");
 
-      // A tail cut short: the report whole, the ACK not.
       const openl2::Walked cut = count(REAL_CONFIG_REPLY.data(), REAL_CONFIG_REPLY.size() - 1);
       check(
           cut.packets == 1 && cut.leftover == 39,
@@ -1192,8 +1111,6 @@ namespace
       const openl2::Walked shorter = count(REAL_CONFIG_REPLY.data(), 27);
       check(shorter.packets == 0 && shorter.leftover == 27, "27 bytes: not even the report");
 
-      // Garbage between the two stops the walk there: past it nothing says where
-      // a packet would start.
       Vec<UInt8> junked(REAL_CONFIG_REPLY.begin(), REAL_CONFIG_REPLY.begin() + 28);
       junked.insert(junked.end(), {0x01, 0x02, 0x03});
       junked.insert(junked.end(), REAL_CONFIG_REPLY.begin() + 28, REAL_CONFIG_REPLY.end());
@@ -1203,7 +1120,6 @@ namespace
           "3 junk bytes between: the report, then 43 left over"
       );
 
-      // Sizes that would walk off the end, or never move.
       auto lies = REAL_CONFIG_REPLY;
       openl2::writeU32(lies.data() + 8, 200);
       const openl2::Walked big = count(lies.data(), lies.size());
@@ -1257,8 +1173,6 @@ namespace
               ),
           "the crc is over the mode's 4 bytes alone - over header and mode it is another number"
       );
-      // The lidar reports its mode in the frame setLidarWorkMode sends it in,
-      // with the header's 107 where the SDK puts 2002.
       Opt<openl2::WorkModeFrame> set = openl2::workModeFrame(5);
       Bool sameButType = set.has_value();
       for(Size i = 0; sameButType && i < 28; ++i)
@@ -1325,7 +1239,6 @@ namespace
       const Vec<UInt8> other = wholePacket(openl2::TYPE_VERSION, openl2::PARAM_BYTES);
       check(!openl2::isParamReply(other.data(), other.size()), "  nor 196 bytes of another type");
       check(!openl2::isParamReply(param.data(), param.size() - 1), "  nor one cut short");
-      // As the real unit sent it, the reply and its ACK in one datagram of 236.
       Vec<UInt8> reply = param;
       const Vec<UInt8> ackBytes = wholePacket(openl2::TYPE_ACK, openl2::ACK_BYTES);
       reply.insert(reply.end(), ackBytes.begin(), ackBytes.end());
@@ -1381,7 +1294,6 @@ namespace
       );
   }
 
-  // The fixture beside this file, read whole; empty when it is not there.
   [[nodiscard]] Vec<UInt8> readFixture(CharSeq name)
   {
       const Str here = __FILE__;
@@ -1403,9 +1315,6 @@ namespace
       return out;
   }
 
-  // TWO WHOLE TURNS OF THE REAL L2 WITH ITS IMU ON, tests/fixtures/l2_turns.l2cap, every
-  // datagram walked, every packet read by its own reader, against what the
-  // Python reading beside it (l2_turns.hxx) says.
   Void testRealTurns()
   {
       std::printf("\n-- two whole turns of the real unit, IMU and all --\n");
@@ -1487,7 +1396,6 @@ namespace
           "  and the last one's IMU temperature, 61.08 C: the IMU is on"
       );
 
-      // THE 10-BIT SEQ, on the unit's own counter.
       Size wraps = 0;
       Size naiveBack = 0;
       UInt64 lost = 0;
@@ -1521,6 +1429,39 @@ namespace
       const openl2::Frame ack = openl2::standby();
       check(!openl2::stampS(ack.data(), ack.size()).has_value(), "  and a command carries none");
   }
+
+  Void testPointCrc()
+  {
+      std::printf("\n-- a corrupted point packet --\n");
+      const Vec<UInt8> file = readFixture("l2_turns.l2cap");
+      Vec<UInt8> packet;
+      Size at = 0;
+      while(packet.empty() && at + 4 <= file.size())
+      {
+          const Size n = openl2::readU32(file.data() + at);
+          if(n > file.size() - at - 4)
+          {
+              break;
+          }
+          openl2::eachPacket(file.data() + at + 4, n, [&](const UInt8* p, Size len) {
+              openl2::Decoded dec;
+              if(packet.empty() && openl2::readPoints(p, len, dec) && dec.kept > 0)
+              {
+                  packet.assign(p, p + len);
+              }
+          });
+          at += 4 + n;
+      }
+      check(!packet.empty(), "a real point packet with returns was found");
+      openl2::Decoded dec;
+      check(openl2::readPoints(packet.data(), packet.size(), dec), "  it reads as it came");
+      packet[openl2::HEADER_BYTES + 120 + 7] ^= 0x40u;
+      openl2::Decoded untouched;
+      check(
+          !openl2::readPoints(packet.data(), packet.size(), untouched) && untouched.kept == 0,
+          "one flipped range byte: the crc refuses it, touching nothing"
+      );
+  }
 }
 
 Int32 main()
@@ -1543,6 +1484,7 @@ Int32 main()
     testParamReply();
     testImuSeqAndStamp();
     testRealTurns();
+    testPointCrc();
     std::printf("\n%d checks, %d failed\n\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }
