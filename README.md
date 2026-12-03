@@ -6,7 +6,7 @@
 
 <p align="center">A refined open source driver for Unitree's L2 4D LiDAR</p>
 
-A header-only C++20 decoder and command builder for the L2's UDP protocol, with a Linux example. No ROS, no vendor library: standard C++ only.
+A header-only C++20 decoder and command builder for the L2's UDP protocol, with stream-health, host-clock and mount-check helpers and a Linux example. No ROS, no vendor library: standard C++ only.
 
 Requirements: a C++20 compiler with `std::bit_cast` (GCC 11 or newer, Clang 14 or newer) and, to build the tests, CMake 3.21 or newer.
 
@@ -15,7 +15,7 @@ Requirements: a C++20 compiler with `std::bit_cast` (GCC 11 or newer, Clang 14 o
 - Unitree's ROS 2 driver resets the work mode to 0 on every start, which drops the 6 degrees below the horizon; this sets mode 1 and keeps it.
 - The IMU quaternion on the wire is $(w, x, y, z)$; the ROS 2 node publishes the $w$ slot as $x$.
 - The lidar's own stamps, measured without a time sync frame, run at about half real time, $t_\text{real} \approx 2\,t_\text{lidar}$, and drift with temperature; the example stamps each packet with the host's monotonic clock on receipt.
-- Unitree's ROS 2 driver never sends standby, so the lidar keeps spinning after it exits; the example sends it on Ctrl-C.
+- Unitree's ROS 2 driver never sends standby, so the lidar keeps spinning after it exits; `StandbyGuard` sends it when its scope ends.
 - The protocol header says the CRC covers header and data; the lidar checks the data only, and that is what this sends.
 
 ## Use
@@ -48,7 +48,15 @@ int main()
 }
 ```
 
-The full example, with the work mode and standby, is `examples/read.cxx`.
+The full example, with the work mode, standby and the health lines, is `examples/read.cxx`.
+
+## Helpers
+
+Each is its own header, pure unless it says otherwise, and every status it returns says why in words.
+
+- `openl2_health.hxx`: `Inside` reads the state every point packet carries (both motor periods, the dirty index, the APD and laser voltages, the APD and IMU temperatures, the packet rate) against bands you can replace, and tells a motor spinning up from a fault. `Health` counts what was malformed by kind, IMU sequence gaps and stamps that did not advance, and says how long the stream has been silent. `readSweep` reads a point packet's header without its points.
+- `openl2_host.hxx`: `monoNowS`, and `Stamper`, which puts the kernel's receive time (`SO_TIMESTAMPNS`, Linux) on the monotonic clock and falls back to the read's own time when the wall clock steps. `StandbyGuard` sends standby when it goes out of scope; a signal skips destructors, so catch `SIGINT` and `SIGTERM` and return from `main`.
+- `openl2_floor.hxx`: `FloorSampler` gathers points and IMU samples while the lidar stands still; `checkMount` fits the floor (RANSAC, then least squares) and reports height, pitch and roll beside the IMU's gravity, with how far apart they are.
 
 ## Points
 
@@ -76,14 +84,14 @@ cmake -S . -B build && cmake --build build
 ./build/openl2_read    # host needs 192.168.1.2; the lidar is 192.168.1.62
 ```
 
-To use it from another CMake project, install it and link the target (the version is 0.1.0):
+To use it from another CMake project, install it and link the target (the version is 0.2.0):
 
 ```sh
 cmake --install build --prefix /usr/local
 ```
 
 ```cmake
-find_package(openl2 0.1 REQUIRED)
+find_package(openl2 0.2 REQUIRED)
 target_link_libraries(app PRIVATE openl2::openl2)
 ```
 

@@ -10,7 +10,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(CONSUMER_MODE STREQUAL "subdir")
   add_subdirectory(${OPENL2_SOURCE_DIR} openl2)
 else()
-  find_package(openl2 0.1 REQUIRED)
+  find_package(openl2 0.2 REQUIRED)
 endif()
 
 add_executable(consumer main.cxx)

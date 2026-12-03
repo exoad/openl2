@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Jiaming Meng (exoad)
 
 #include "openl2.hxx"
+#include "openl2_health.hxx"
+#include "openl2_host.hxx"
 
 #include <arpa/inet.h>
 #include <poll.h>
@@ -11,7 +13,6 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
-#include <ctime>
 
 using namespace openl2;
 
@@ -22,13 +23,6 @@ namespace
   Void onSignal(Int32)
   {
       stopRequested = 1;
-  }
-
-  [[nodiscard]] Float64 monoNow()
-  {
-      timespec ts = {};
-      clock_gettime(CLOCK_MONOTONIC, &ts);
-      return static_cast<Float64>(ts.tv_sec) + static_cast<Float64>(ts.tv_nsec) * 1e-9;
   }
 
   sockaddr_in addrOf(CharSeq ip, UInt16 port)
@@ -61,8 +55,8 @@ namespace
       const openl2::Frame ask = openl2::configGetFrame();
       send(fd, lidar, ask.data(), ask.size());
       Array<UInt8, 2048> buf = {};
-      const Float64 end = monoNow() + 2.0;
-      while(monoNow() < end)
+      const Float64 end = openl2::monoNowS() + 2.0;
+      while(openl2::monoNowS() < end)
       {
           const Size n = receive(fd, buf.data(), buf.size(), 200);
           Bool got = false;
@@ -127,52 +121,63 @@ Int32 main()
     const openl2::Frame go = openl2::start();
     send(fd, lidar, go.data(), go.size());
     std::printf("started; Ctrl-C to stop\n");
-
-    UniqPtr<openl2::Decoded> sweep = makeUniq<openl2::Decoded>();
-    Revolution rev;
-    Array<UInt8, openl2::MAX_DATAGRAM_BYTES> buf = {};
-    while(stopRequested == 0)
     {
-        const Size n = receive(fd, buf.data(), buf.size(), 200);
-        // Stamped here, once per datagram: the lidar's own stamps run at about
-        // half real time and drift with temperature.
-        const Float64 now = monoNow();
-        openl2::eachPacket(buf.data(), n, [&](const UInt8* p, Size len) {
-            openl2::Imu imu;
-            if(openl2::readPoints(p, len, *sweep))
-            {
-                const Float32 angle = sweep->sweep.hAngleStartRad;
-                if(rev.packets > 0 && angle < rev.lastAngle)
-                {
-                    const Float64 dt = now - rev.startedAt;
-                    std::printf("t=%.3f  turn: %zu points in %zu packets, %.2f Hz, IMU %zu (lost %zu)\n",
-                                now, rev.points, rev.packets, dt > 0.0 ? 1.0 / dt : 0.0, rev.imu,
-                                rev.imuLost);
-                    rev = Revolution{.lastImuSeq = rev.lastImuSeq};
-                }
-                if(rev.packets == 0)
-                {
-                    rev.startedAt = now;
-                }
-                rev.lastAngle = angle;
-                rev.points += sweep->kept;
-                ++rev.packets;
-            }
-            else if(openl2::readImu(p, len, imu))
-            {
-                if(rev.lastImuSeq.has_value())
-                {
-                    rev.imuLost += openl2::imuSeqLost(*rev.lastImuSeq, imu.seq);
-                }
-                rev.lastImuSeq = imu.seq;
-                ++rev.imu;
-            }
+        // Standby when this scope ends, however the loop is left.
+        openl2::StandbyGuard guard([&](const openl2::Frame& f) {
+            send(fd, lidar, f.data(), f.size());
+            std::printf("\nstandby sent\n");
         });
+        UniqPtr<openl2::Decoded> sweep = makeUniq<openl2::Decoded>();
+        openl2::Inside inside;
+        openl2::Health health;
+        Revolution rev;
+        Float64 saidAt = openl2::monoNowS();
+        Array<UInt8, openl2::MAX_DATAGRAM_BYTES> buf = {};
+        while(stopRequested == 0)
+        {
+            const Size n = receive(fd, buf.data(), buf.size(), 200);
+            // Stamped here, once per datagram: the lidar's own stamps run at about
+            // half real time and drift with temperature.
+            const Float64 now = openl2::monoNowS();
+            health.datagram(buf.data(), n, now, [&](const openl2::Sweep& s) { inside.sweep(s, now); });
+            if(now - saidAt >= 5.0)
+            {
+                std::printf("inside: %s\nstream: %s\n", inside.words(now).c_str(), health.words(now).c_str());
+                saidAt = now;
+            }
+            openl2::eachPacket(buf.data(), n, [&](const UInt8* p, Size len) {
+                openl2::Imu imu;
+                if(openl2::readPoints(p, len, *sweep))
+                {
+                    const Float32 angle = sweep->sweep.hAngleStartRad;
+                    if(rev.packets > 0 && angle < rev.lastAngle)
+                    {
+                        const Float64 dt = now - rev.startedAt;
+                        std::printf("t=%.3f  turn: %zu points in %zu packets, %.2f Hz, IMU %zu (lost %zu)\n",
+                                    now, rev.points, rev.packets, dt > 0.0 ? 1.0 / dt : 0.0, rev.imu,
+                                    rev.imuLost);
+                        rev = Revolution{.lastImuSeq = rev.lastImuSeq};
+                    }
+                    if(rev.packets == 0)
+                    {
+                        rev.startedAt = now;
+                    }
+                    rev.lastAngle = angle;
+                    rev.points += sweep->kept;
+                    ++rev.packets;
+                }
+                else if(openl2::readImu(p, len, imu))
+                {
+                    if(rev.lastImuSeq.has_value())
+                    {
+                        rev.imuLost += openl2::imuSeqLost(*rev.lastImuSeq, imu.seq);
+                    }
+                    rev.lastImuSeq = imu.seq;
+                    ++rev.imu;
+                }
+            });
+        }
     }
-
-    const openl2::Frame stop = openl2::standby();
-    send(fd, lidar, stop.data(), stop.size());
-    std::printf("\nstandby sent\n");
     close(fd);
     return 0;
 }
