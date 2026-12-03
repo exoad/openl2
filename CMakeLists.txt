@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Jiaming Meng (exoad)
+
 cmake_minimum_required(VERSION 3.21)
 project(openl2 VERSION 0.1.0 LANGUAGES CXX)
 
@@ -58,6 +61,10 @@ if(OPENL2_BUILD_TESTS)
     -DREADME=${CMAKE_CURRENT_SOURCE_DIR}/README.md
     -DSNIPPET=${CMAKE_CURRENT_SOURCE_DIR}/examples/snippet.cxx
     -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_readme.cmake)
+
+  add_test(NAME license_lines COMMAND ${CMAKE_COMMAND}
+    -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_license.cmake)
 
   add_test(NAME consumer COMMAND ${CMAKE_COMMAND}
     -DBUILD_DIR=${CMAKE_BINARY_DIR}

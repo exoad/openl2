@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Jiaming Meng (exoad)
 // Packet layouts follow Unitree's unilidar_sdk2 (BSD 3-Clause, Copyright (c) 2024
 // Unitree Robotics).
 #pragma once

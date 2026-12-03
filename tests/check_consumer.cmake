@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Jiaming Meng (exoad)
+
 set(work "${BUILD_DIR}/consumer_check")
 file(REMOVE_RECURSE "${work}")
 function(run)
