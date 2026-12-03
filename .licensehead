@@ -1,0 +1,4 @@
+license = AGPL-3.0-or-later
+holder = Jiaming Meng (exoad)
+year = first
+exclude = tests/fixtures
