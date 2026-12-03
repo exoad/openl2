@@ -51,6 +51,8 @@ if(OPENL2_BUILD_TESTS)
     target_compile_options(openl2_snippet PRIVATE ${OPENL2_WARN})
     target_compile_definitions(openl2_snippet PRIVATE main=snippet_main recv=snippet_recv
       sendto=snippet_sendto)
+    # glibc's fortified recv binds to the real symbol under any -O, past the rename above.
+    target_compile_options(openl2_snippet PRIVATE -U_FORTIFY_SOURCE)
     add_executable(test_readme_snippet tests/test_readme_snippet.cxx $<TARGET_OBJECTS:openl2_snippet>)
     target_link_libraries(test_readme_snippet PRIVATE openl2)
     target_compile_options(test_readme_snippet PRIVATE ${OPENL2_WARN})
