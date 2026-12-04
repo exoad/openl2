@@ -10,7 +10,16 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <random>
+
+#if defined(__AVX2__)
+#include <immintrin.h>
+#elif defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#elif defined(__ARM_NEON) || defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 namespace openl2
 {
@@ -44,6 +53,119 @@ namespace openl2
 
     // A plane is scored on at most this many points; the fit uses them all.
     inline constexpr Size SCORE_POINTS = 50000;
+
+    // Points as three columns, every stride-th of them, so a plane's distance runs several points a step.
+    struct Columns
+    {
+        Vec<Float64> x;
+        Vec<Float64> y;
+        Vec<Float64> z;
+    };
+
+    [[nodiscard]] inline Columns columnsOf(const Vec<P3>& pts, Size stride)
+    {
+        Columns c;
+        const Size n = pts.empty() ? 0 : (pts.size() - 1) / stride + 1;
+        c.x.reserve(n);
+        c.y.reserve(n);
+        c.z.reserve(n);
+        for(Size i = 0; i < pts.size(); i += stride)
+        {
+            c.x.push_back(pts[i][0]);
+            c.y.push_back(pts[i][1]);
+            c.z.push_back(pts[i][2]);
+        }
+        return c;
+    }
+
+    // How many points from `from` on lie strictly within tol of n.p + d = 0, one at a time: the reference. A NaN
+    // point is within nothing.
+    [[nodiscard]] inline Size countNearScalar(const Columns& c, const P3& n, Float64 d, Float64 tol, Size from = 0)
+    {
+        Size in = 0;
+        for(Size i = from; i < c.x.size(); ++i)
+        {
+            const Float64 e = n[0] * c.x[i] + n[1] * c.y[i] + n[2] * c.z[i] + d;
+            in += std::fabs(e) < tol ? 1u : 0u;
+        }
+        return in;
+    }
+
+    // The same count several points a step (AVX2, SSE2 or NEON, whichever the build targets), each lane doing the
+    // reference's operations in its order, so the count is the reference's exactly. That holds while the build does
+    // not contract a * b + c into a fused multiply-add (-ffp-contract=off), which would change the reference alone.
+    [[nodiscard]] inline Size countNear(const Columns& c, const P3& n, Float64 d, Float64 tol)
+    {
+        const Size len = c.x.size();
+        const Float64* xs = c.x.data();
+        const Float64* ys = c.y.data();
+        const Float64* zs = c.z.data();
+        Size i = 0;
+        Size in = 0;
+#if defined(__AVX2__)
+        const __m256d n0 = _mm256_set1_pd(n[0]);
+        const __m256d n1 = _mm256_set1_pd(n[1]);
+        const __m256d n2 = _mm256_set1_pd(n[2]);
+        const __m256d dv = _mm256_set1_pd(d);
+        const __m256d tv = _mm256_set1_pd(tol);
+        const __m256d sign = _mm256_set1_pd(-0.0);
+        // A lane inside is all ones, minus one as an integer: the count stays in lanes until the end.
+        __m256i acc = _mm256_setzero_si256();
+        for(; i + 4 <= len; i += 4)
+        {
+            const __m256d e = _mm256_add_pd(
+                _mm256_add_pd(
+                    _mm256_add_pd(_mm256_mul_pd(n0, _mm256_loadu_pd(xs + i)), _mm256_mul_pd(n1, _mm256_loadu_pd(ys + i))),
+                    _mm256_mul_pd(n2, _mm256_loadu_pd(zs + i))
+                ),
+                dv
+            );
+            const __m256d inside = _mm256_cmp_pd(_mm256_andnot_pd(sign, e), tv, _CMP_LT_OQ);
+            acc = _mm256_sub_epi64(acc, _mm256_castpd_si256(inside));
+        }
+        Array<Int64, 4> lanes = {};
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(lanes.data()), acc);
+        in += static_cast<Size>(lanes[0] + lanes[1] + lanes[2] + lanes[3]);
+#elif defined(__SSE2__) || defined(_M_X64)
+        const __m128d n0 = _mm_set1_pd(n[0]);
+        const __m128d n1 = _mm_set1_pd(n[1]);
+        const __m128d n2 = _mm_set1_pd(n[2]);
+        const __m128d dv = _mm_set1_pd(d);
+        const __m128d tv = _mm_set1_pd(tol);
+        const __m128d sign = _mm_set1_pd(-0.0);
+        __m128i acc = _mm_setzero_si128();
+        for(; i + 2 <= len; i += 2)
+        {
+            const __m128d e = _mm_add_pd(
+                _mm_add_pd(_mm_add_pd(_mm_mul_pd(n0, _mm_loadu_pd(xs + i)), _mm_mul_pd(n1, _mm_loadu_pd(ys + i))), _mm_mul_pd(n2, _mm_loadu_pd(zs + i))),
+                dv
+            );
+            const __m128d inside = _mm_cmplt_pd(_mm_andnot_pd(sign, e), tv);
+            acc = _mm_sub_epi64(acc, _mm_castpd_si128(inside));
+        }
+        Array<Int64, 2> lanes = {};
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(lanes.data()), acc);
+        in += static_cast<Size>(lanes[0] + lanes[1]);
+#elif defined(__ARM_NEON) || defined(__aarch64__)
+        const float64x2_t n0 = vdupq_n_f64(n[0]);
+        const float64x2_t n1 = vdupq_n_f64(n[1]);
+        const float64x2_t n2 = vdupq_n_f64(n[2]);
+        const float64x2_t dv = vdupq_n_f64(d);
+        const float64x2_t tv = vdupq_n_f64(tol);
+        // A lane inside is all ones, minus one as an integer: the count stays in lanes until the end.
+        uint64x2_t acc = vdupq_n_u64(0);
+        for(; i + 2 <= len; i += 2)
+        {
+            const float64x2_t e = vaddq_f64(
+                vaddq_f64(vaddq_f64(vmulq_f64(n0, vld1q_f64(xs + i)), vmulq_f64(n1, vld1q_f64(ys + i))), vmulq_f64(n2, vld1q_f64(zs + i))),
+                dv
+            );
+            acc = vsubq_u64(acc, vcltq_f64(vabsq_f64(e), tv));
+        }
+        in += static_cast<Size>(vgetq_lane_u64(acc, 0) + vgetq_lane_u64(acc, 1));
+#endif
+        return in + countNearScalar(c, n, d, tol, i);
+    }
   }
 
   // n.p + d = 0, n of unit length.
@@ -76,50 +198,168 @@ namespace openl2
       Size inliers = 0;
   };
 
-  // The eigenvector of a symmetric 3x3's smallest eigenvalue, by Jacobi rotations.
-  [[nodiscard]] inline P3 smallestAxis(Array<Array<Float64, 3>, 3> m)
+  namespace detail
   {
-      Array<Array<Float64, 3>, 3> v = { { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } } };
-      for(Int32 sweep = 0; sweep < 50; ++sweep)
+    using M3 = Array<Array<Float64, 3>, 3>;
+
+    // The axis of a diagonal matrix's smallest entry, the first on a tie.
+    [[nodiscard]] inline P3 diagonalAxis(const M3& m)
+    {
+        Size best = 0;
+        for(Size i = 1; i < 3; ++i)
+        {
+            best = m[i][i] < m[best][best] ? i : best;
+        }
+        P3 out = { 0.0, 0.0, 0.0 };
+        out[best] = 1.0;
+        return out;
+    }
+
+    // Jacobi rotations until the off-diagonal is gone: slow but sure for any symmetric input, so the closed form
+    // hands it the rare matrix whose two smallest eigenvalues nearly coincide.
+    [[nodiscard]] inline P3 jacobiAxis(M3 m)
+    {
+        M3 v = { { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } } };
+        for(Int32 sweep = 0; sweep < 50 && (m[0][1] != 0.0 || m[0][2] != 0.0 || m[1][2] != 0.0); ++sweep)
+        {
+            for(Size p = 0; p < 2; ++p)
+            {
+                for(Size q = p + 1; q < 3; ++q)
+                {
+                    if(m[p][q] == 0.0)
+                    {
+                        continue;
+                    }
+                    const Float64 th = 0.5 * std::atan2(2.0 * m[p][q], m[q][q] - m[p][p]);
+                    const Float64 c = std::cos(th);
+                    const Float64 s = std::sin(th);
+                    for(Size k = 0; k < 3; ++k)
+                    {
+                        const Float64 kp = m[k][p];
+                        m[k][p] = c * kp - s * m[k][q];
+                        m[k][q] = s * kp + c * m[k][q];
+                    }
+                    for(Size k = 0; k < 3; ++k)
+                    {
+                        const Float64 pk = m[p][k];
+                        m[p][k] = c * pk - s * m[q][k];
+                        m[q][k] = s * pk + c * m[q][k];
+                    }
+                    for(Size k = 0; k < 3; ++k)
+                    {
+                        const Float64 kp = v[k][p];
+                        v[k][p] = c * kp - s * v[k][q];
+                        v[k][q] = s * kp + c * v[k][q];
+                    }
+                }
+            }
+        }
+        const P3 at = diagonalAxis(m);
+        const Size best = at[0] == 1.0 ? 0 : (at[1] == 1.0 ? 1 : 2);
+        return unit3({ v[0][best], v[1][best], v[2][best] });
+    }
+
+    // The null vector of a - l I: the longest of its rows crossed pairwise, and how sharp it is, that length over
+    // the longest row's squared (about the gap to the next eigenvalue over the gap to the far one; 0 when l is a
+    // repeated eigenvalue and the null space is a plane).
+    struct NullVec
+    {
+        P3 v = { 0.0, 0.0, 1.0 };
+        Float64 sharp = 0.0;
+    };
+
+    [[nodiscard]] inline NullVec nullOf(const M3& a, Float64 l)
+    {
+        const Array<P3, 3> r = { P3{ a[0][0] - l, a[0][1], a[0][2] }, P3{ a[1][0], a[1][1] - l, a[1][2] },
+                                 P3{ a[2][0], a[2][1], a[2][2] - l } };
+        const Array<P3, 3> c = { cross3(r[0], r[1]), cross3(r[0], r[2]), cross3(r[1], r[2]) };
+        Size best = 0;
+        Float64 most = dot3(c[0], c[0]);
+        for(Size i = 1; i < 3; ++i)
+        {
+            const Float64 n = dot3(c[i], c[i]);
+            best = n > most ? i : best;
+            most = std::max(most, n);
+        }
+        const Float64 row = std::max({ dot3(r[0], r[0]), dot3(r[1], r[1]), dot3(r[2], r[2]) });
+        NullVec out;
+        if(!(most > 0.0) || !(row > 0.0))
+        {
+            return out;
+        }
+        const Float64 len = std::sqrt(most);
+        out.v = { c[best][0] / len, c[best][1] / len, c[best][2] / len };
+        out.sharp = len / row;
+        return out;
+    }
+
+    // Below this sharpness the two smallest eigenvalues are too close for a cross product to pick their axis.
+    inline constexpr Float64 AXIS_SHARP_MIN = 1e-6;
+  }
+
+  // The eigenvector of a symmetric 3x3's smallest eigenvalue, in closed form: the eigenvalue from the characteristic
+  // cubic's trigonometric roots, its axis as the null vector of A - l I, then one Rayleigh step (the quotient's error
+  // is the square of the axis's) and the null vector again. Any scale: the matrix is divided by its largest entry
+  // first. A matrix whose two smallest eigenvalues nearly coincide goes to Jacobi; one with a NaN has no axis.
+  [[nodiscard]] inline P3 smallestAxis(const Array<Array<Float64, 3>, 3>& m)
+  {
+      using namespace detail;
+      Float64 scale = 0.0;
+      Bool finite = true;
+      for(const auto& row : m)
       {
-          for(Size p = 0; p < 2; ++p)
+          for(const Float64 x : row)
           {
-              for(Size q = p + 1; q < 3; ++q)
-              {
-                  if(std::fabs(m[p][q]) < 1e-15)
-                  {
-                      continue;
-                  }
-                  const Float64 th = 0.5 * std::atan2(2.0 * m[p][q], m[q][q] - m[p][p]);
-                  const Float64 c = std::cos(th);
-                  const Float64 s = std::sin(th);
-                  for(Size k = 0; k < 3; ++k)
-                  {
-                      const Float64 kp = m[k][p];
-                      m[k][p] = c * kp - s * m[k][q];
-                      m[k][q] = s * kp + c * m[k][q];
-                  }
-                  for(Size k = 0; k < 3; ++k)
-                  {
-                      const Float64 pk = m[p][k];
-                      m[p][k] = c * pk - s * m[q][k];
-                      m[q][k] = s * pk + c * m[q][k];
-                  }
-                  for(Size k = 0; k < 3; ++k)
-                  {
-                      const Float64 kp = v[k][p];
-                      v[k][p] = c * kp - s * v[k][q];
-                      v[k][q] = s * kp + c * v[k][q];
-                  }
-              }
+              finite = finite && std::isfinite(x);
+              scale = std::max(scale, std::fabs(x));
           }
       }
-      Size best = 0;
-      for(Size i = 1; i < 3; ++i)
+      if(!finite)
       {
-          best = m[i][i] < m[best][best] ? i : best;
+          const Float64 nan = std::numeric_limits<Float64>::quiet_NaN();
+          return { nan, nan, nan };
       }
-      return { v[0][best], v[1][best], v[2][best] };
+      if(scale == 0.0)
+      {
+          return { 1.0, 0.0, 0.0 };
+      }
+      M3 a = {};
+      for(Size i = 0; i < 3; ++i)
+      {
+          for(Size j = 0; j < 3; ++j)
+          {
+              a[i][j] = m[i][j] / scale;
+          }
+      }
+      const Float64 p1 = a[0][1] * a[0][1] + a[0][2] * a[0][2] + a[1][2] * a[1][2];
+      if(p1 == 0.0)
+      {
+          return diagonalAxis(a);
+      }
+      const Float64 q = (a[0][0] + a[1][1] + a[2][2]) / 3.0;
+      const Float64 b0 = a[0][0] - q;
+      const Float64 b1 = a[1][1] - q;
+      const Float64 b2 = a[2][2] - q;
+      const Float64 p = std::sqrt((b0 * b0 + b1 * b1 + b2 * b2 + 2.0 * p1) / 6.0);
+      const Float64 det = b0 * (b1 * b2 - a[1][2] * a[1][2]) - a[0][1] * (a[0][1] * b2 - a[1][2] * a[0][2])
+                          + a[0][2] * (a[0][1] * a[1][2] - b1 * a[0][2]);
+      const Float64 r = std::clamp(det / (2.0 * p * p * p), -1.0, 1.0);
+      const Float64 phi = std::acos(r) / 3.0;
+      const Float64 largest = q + 2.0 * p * std::cos(phi);
+      const Float64 smallest = q + 2.0 * p * std::cos(phi + 2.0 * 3.14159265358979323846 / 3.0);
+      if(!(largest - smallest > AXIS_SHARP_MIN))
+      {
+          return jacobiAxis(a);
+      }
+      const NullVec first = nullOf(a, smallest);
+      if(!(first.sharp > AXIS_SHARP_MIN))
+      {
+          return jacobiAxis(a);
+      }
+      const P3& v = first.v;
+      const Float64 l = dot3(v, { dot3(a[0], v), dot3(a[1], v), dot3(a[2], v) });
+      const NullVec second = nullOf(a, l);
+      return second.sharp > AXIS_SHARP_MIN ? second.v : v;
   }
 
   // The points within tol of a plane, fitted by least squares, the normal turned to face up.
@@ -185,6 +425,7 @@ namespace openl2
       const P3 up = unit3(s.up);
       const Float64 cosTol = std::cos(s.upTolDeg * FLOOR_DEG);
       const Size stride = std::max<Size>(1, pts.size() / SCORE_POINTS);
+      const Columns scored = columnsOf(pts, stride);
       std::mt19937 rng(s.seed);
       std::uniform_int_distribution<Size> pick(0, pts.size() - 1);
       P3 bestN = up;
@@ -207,11 +448,7 @@ namespace openl2
           {
               continue;
           }
-          Size in = 0;
-          for(Size i = 0; i < pts.size(); i += stride)
-          {
-              in += std::fabs(dot3(n, pts[i]) + d) < s.tolM ? 1u : 0u;
-          }
+          const Size in = countNear(scored, n, d, s.tolM);
           if(in > bestIn)
           {
               bestIn = in;

@@ -33,6 +33,8 @@ if(OPENL2_BUILD_TESTS)
     if(OPENL2_WERROR)
       list(APPEND OPENL2_WARN -Werror)
     endif()
+    # The SIMD plane count is held to the scalar one exactly, which a fused multiply-add in the scalar alone breaks.
+    list(APPEND OPENL2_WARN -ffp-contract=off)
   endif()
 
   add_executable(test_openl2 tests/test_openl2.cxx)
