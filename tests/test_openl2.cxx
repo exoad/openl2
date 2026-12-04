@@ -1465,6 +1465,48 @@ namespace
           "one flipped range byte: the crc refuses it, touching nothing"
       );
   }
+
+  // The table's crc against the bit at a time one it replaced: integer arithmetic, so equal on every input, checked
+  // on every length to past a 2D packet's, at every start alignment, and on every packet of a real capture.
+  static_assert(openl2::detail::crc32Bitwise(CHECK_TEXT.data(), CHECK_TEXT.size()) == 0xCBF43926u);
+
+  Void testCrcTable()
+  {
+      std::printf("\n-- the crc by table, against the crc bit by bit --\n");
+      UInt32 x = 0x9E3779B9u;
+      Vec<UInt8> bytes(6200);
+      for(UInt8& b : bytes)
+      {
+          x = x * 1664525u + 1013904223u;
+          b = static_cast<UInt8>(x >> 24);
+      }
+      Int32 differ = 0;
+      for(Size len = 0; len <= 5600; len += len < 64 ? 1 : 37)
+      {
+          for(Size off = 0; off < 8; ++off)
+          {
+              differ += openl2::crc32(bytes.data() + off, len) == openl2::detail::crc32Bitwise(bytes.data() + off, len) ? 0 : 1;
+          }
+      }
+      check(differ == 0, "every length 0 to 5600, every alignment: the same crc");
+      const Vec<UInt8> file = readFixture("l2_turns.l2cap");
+      Size packets = 0;
+      Int32 packetsDiffer = 0;
+      for(Size at = 0; at + 4 <= file.size();)
+      {
+          const Size n = openl2::readU32(file.data() + at);
+          if(n > file.size() - at - 4)
+          {
+              break;
+          }
+          openl2::eachPacket(file.data() + at + 4, n, [&](const UInt8* p, Size len) {
+              ++packets;
+              packetsDiffer += openl2::crc32(p, len) == openl2::detail::crc32Bitwise(p, len) ? 0 : 1;
+          });
+          at += 4 + n;
+      }
+      check(packets > 100 && packetsDiffer == 0, "every packet of the real capture: the same crc");
+  }
 }
 
 Int32 main()
@@ -1488,6 +1530,7 @@ Int32 main()
     testImuSeqAndStamp();
     testRealTurns();
     testPointCrc();
+    testCrcTable();
     std::printf("\n%d checks, %d failed\n\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

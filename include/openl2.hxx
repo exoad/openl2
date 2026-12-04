@@ -64,18 +64,71 @@ namespace openl2
   using Frame = Array<UInt8, USER_CMD_BYTES>;
   inline constexpr Size ACK_BYTES = 40;
 
+  namespace detail
+  {
+    inline constexpr UInt32 CRC_POLY = 0xEDB88320u;
+
+    // CRC-32 a bit at a time: the definition, kept as the reference the tables are tested against.
+    [[nodiscard]] constexpr UInt32 crc32Bitwise(const UInt8* buf, Size len)
+    {
+        UInt32 crc = 0xFFFFFFFFu;
+        for(Size i = 0; i < len; ++i)
+        {
+            crc ^= buf[i];
+            for(Int32 bit = 0; bit < 8; ++bit)
+            {
+                crc = (crc & 1u) != 0u ? (crc >> 1) ^ CRC_POLY : crc >> 1;
+            }
+        }
+        return ~crc;
+    }
+
+    // Slicing by eight: table k holds a byte's CRC advanced past k more zero bytes, so eight bytes cost eight
+    // lookups. Integer arithmetic, so the answer is the bitwise one's exactly.
+    using CrcTables = Array<Array<UInt32, 256>, 8>;
+
+    [[nodiscard]] constexpr CrcTables crcTables()
+    {
+        CrcTables t = {};
+        for(UInt32 b = 0; b < 256u; ++b)
+        {
+            UInt32 c = b;
+            for(Int32 bit = 0; bit < 8; ++bit)
+            {
+                c = (c & 1u) != 0u ? (c >> 1) ^ CRC_POLY : c >> 1;
+            }
+            t[0][b] = c;
+        }
+        for(Size k = 1; k < 8; ++k)
+        {
+            for(Size b = 0; b < 256; ++b)
+            {
+                t[k][b] = (t[k - 1][b] >> 8) ^ t[0][t[k - 1][b] & 0xFFu];
+            }
+        }
+        return t;
+    }
+
+    inline constexpr CrcTables CRC_TABLES = crcTables();
+  }
+
   // The CRC covers the data bytes only, not the header, despite the vendor
   // header's comment.
   [[nodiscard]] constexpr UInt32 crc32(const UInt8* buf, Size len)
   {
+      const detail::CrcTables& t = detail::CRC_TABLES;
       UInt32 crc = 0xFFFFFFFFu;
-      for(Size i = 0; i < len; ++i)
+      Size i = 0;
+      for(; i + 8 <= len; i += 8)
       {
-          crc ^= buf[i];
-          for(Int32 bit = 0; bit < 8; ++bit)
-          {
-              crc = (crc & 1u) != 0u ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
-          }
+          const UInt32 lo = crc ^ (static_cast<UInt32>(buf[i]) | (static_cast<UInt32>(buf[i + 1]) << 8)
+                                   | (static_cast<UInt32>(buf[i + 2]) << 16) | (static_cast<UInt32>(buf[i + 3]) << 24));
+          crc = t[7][lo & 0xFFu] ^ t[6][(lo >> 8) & 0xFFu] ^ t[5][(lo >> 16) & 0xFFu] ^ t[4][lo >> 24]
+                ^ t[3][buf[i + 4]] ^ t[2][buf[i + 5]] ^ t[1][buf[i + 6]] ^ t[0][buf[i + 7]];
+      }
+      for(; i < len; ++i)
+      {
+          crc = (crc >> 8) ^ t[0][(crc ^ buf[i]) & 0xFFu];
       }
       return ~crc;
   }
