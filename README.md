@@ -84,7 +84,7 @@ cmake -S . -B build && cmake --build build
 ./build/openl2_read    # host needs 192.168.1.2; the lidar is 192.168.1.62
 ```
 
-To use it from another CMake project, install it and link the target (the version is 0.2.0):
+To use it from another CMake project, install it and link the target (the version is 0.3.0):
 
 ```sh
 cmake --install build --prefix /usr/local
