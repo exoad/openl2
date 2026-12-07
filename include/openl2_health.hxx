@@ -37,6 +37,9 @@ namespace openl2
   inline constexpr Float64 APD_V_PER_C = 1.567;
   inline constexpr Float64 APD_V_TOL = 3.0;
 
+  // The L2's APD warms to about 45 C, its usual good working point; this is not a fault limit.
+  inline constexpr Float64 WARM_C = 45.0;
+
   inline constexpr Float64 SILENT_S = 2.0;
   inline constexpr Float64 SPINUP_DIRTY_PCT = 100.0;   // the dirty index reads exactly this while the motor comes up
   inline constexpr Float64 SMOOTH_S = 1.0;
@@ -462,6 +465,40 @@ namespace openl2
               why += (why.empty() ? "" : "; ") + x.words;
           }
           return "ALARM " + why + " | " + values;
+      }
+
+      // True once the smoothed APD reading has reached targetC. The default is 45 C, the L2's usual good working
+      // point; pass the temperature your unit settles at.
+      [[nodiscard]] Bool warm(Float64 targetC = WARM_C) const
+      {
+          Float64 c = 0.0;
+          return value(Field::FIELD_APD_C, c) && c >= targetC;
+      }
+
+      // "no point packet yet", "no apd temperature yet", "warming up, apd 40.0 C of 45.0 C (5.0 C to go)",
+      // "warm, apd 45.2 C (target 45.0 C)", or the silence, as words() says it.
+      [[nodiscard]] Str warmupWords(Float64 nowS, Float64 targetC = WARM_C) const
+      {
+          const Float64 quiet = silentS(nowS);
+          if(quiet < 0.0)
+          {
+              return "no point packet yet";
+          }
+          if(quiet > 0.0)
+          {
+              return "SILENT, no point packet for " + std::to_string(static_cast<Int64>(quiet)) + " s";
+          }
+          Float64 c = 0.0;
+          if(!value(Field::FIELD_APD_C, c))
+          {
+              return "no apd temperature yet";
+          }
+          if(c < targetC)
+          {
+              return "warming up, apd " + detail::num(c, 1) + " C of " + detail::num(targetC, 1) + " C ("
+                     + detail::num(targetC - c, 1) + " C to go)";
+          }
+          return "warm, apd " + detail::num(c, 1) + " C (target " + detail::num(targetC, 1) + " C)";
       }
 
   private:

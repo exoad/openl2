@@ -150,6 +150,38 @@ namespace
       );
   }
 
+  Void testWarmup()
+  {
+      std::printf("\n-- warm-up at the APD --\n");
+      Inside none;
+      checkSays(none.warmupWords(0.0), "no point packet yet", "before any packet: none yet");
+      check(!none.warm(45.0), "  not warm");
+
+      Inside spin;
+      Sweep starting = settled();
+      starting.downRotationUs = 0;
+      spin.sweep(starting, 1.0);
+      checkSays(spin.warmupWords(1.0), "no apd temperature yet", "spin-up: no APD reading yet");
+
+      Inside cold;
+      Sweep cool = settled();
+      cool.apdTempC = 40.0f;
+      cold.sweep(cool, 1.0);
+      checkSays(cold.warmupWords(1.0), "warming up, apd 40.0 C of 45.0 C (5.0 C to go)", "40 C is 5 to go");
+      check(!cold.warm(45.0), "  not warm at 45");
+      check(cold.warm(40.0), "  warm for a 40 C target");
+      checkSays(cold.warmupWords(9.0), "SILENT, no point packet for 8 s", "  a stale reading is not called warm");
+
+      Inside hot;
+      Sweep good = settled();
+      good.apdTempC = 45.2f;
+      hot.sweep(good, 1.0);
+      check(hot.warm(45.0), "45.2 C reaches 45");
+      checkSays(hot.warmupWords(1.0), "warm, apd 45.2 C (target 45.0 C)", "  said");
+      checkSays(hot.warmupWords(1.0, 46.0), "warming up, apd 45.2 C of 46.0 C (0.8 C to go)",
+                "  a caller's target is the one used");
+  }
+
   Void testReadSweep(const Vec<Vec<UInt8>>& grams)
   {
       std::printf("\n-- a point packet's header without its points --\n");
@@ -300,6 +332,7 @@ Int32 main()
     testInsideCoveredDome();
     testInsideBands();
     testInsideRate();
+    testWarmup();
     testReadSweep(grams);
     testReadSweep2D();
     testHealthReal(grams);

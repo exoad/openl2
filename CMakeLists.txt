@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Jiaming Meng (exoad)
 
 cmake_minimum_required(VERSION 3.21)
-project(openl2 VERSION 0.4.1 LANGUAGES CXX)
+project(openl2 VERSION 0.4.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -62,6 +62,42 @@ if(OPENL2_BUILD_TESTS)
   add_test(NAME replay_options COMMAND openl2_replay
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/l2_turns.l2cap --step 0.0001 --real-time)
   set_tests_properties(replay_options PROPERTIES PASS_REGULAR_EXPRESSION "turn 1")
+  add_test(NAME replay_turns COMMAND openl2_replay
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/l2_turns.l2cap --turns 2)
+  set_tests_properties(replay_turns PROPERTIES
+    PASS_REGULAR_EXPRESSION "turn 2:"
+    FAIL_REGULAR_EXPRESSION "turn 3:")
+  add_test(NAME replay_wait_warm COMMAND openl2_replay
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/l2_turns.l2cap --wait-warm)
+  set_tests_properties(replay_wait_warm PROPERTIES
+    PASS_REGULAR_EXPRESSION "holding turns until apd 45.0 C"
+    FAIL_REGULAR_EXPRESSION "turn [0-9]+:")
+  add_test(NAME replay_warm_target COMMAND openl2_replay
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/l2_turns.l2cap --wait-warm --warm-target 37)
+  set_tests_properties(replay_warm_target PROPERTIES
+    PASS_REGULAR_EXPRESSION "turn [0-9]+:"
+    FAIL_REGULAR_EXPRESSION "wait-warm: warming")
+  add_test(NAME replay_json COMMAND openl2_replay
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/l2_turns.l2cap --json)
+  set_tests_properties(replay_json PROPERTIES
+    PASS_REGULAR_EXPRESSION "\"turns\":4,\"turnPoints\":26059")
+
+  add_executable(openl2_capture_info examples/capture_info.cxx)
+  target_link_libraries(openl2_capture_info PRIVATE openl2)
+  target_compile_options(openl2_capture_info PRIVATE ${OPENL2_WARN})
+  add_test(NAME capture_info COMMAND openl2_capture_info
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/l2_turns.l2cap)
+  set_tests_properties(capture_info PROPERTIES PASS_REGULAR_EXPRESSION "230 datagrams, 235 packets")
+  add_test(NAME capture_info_json COMMAND openl2_capture_info
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/l2_turns.l2cap --json)
+  set_tests_properties(capture_info_json PROPERTIES
+    PASS_REGULAR_EXPRESSION "\"datagrams\":230,\"packets\":235")
+
+  add_test(NAME json_fields COMMAND ${CMAKE_COMMAND}
+    -DCAPTURE_INFO=$<TARGET_FILE:openl2_capture_info>
+    -DREPLAY=$<TARGET_FILE:openl2_replay>
+    -DCAPTURE=${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/l2_turns.l2cap
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_json.cmake)
 
   if(UNIX)
     add_library(openl2_snippet OBJECT examples/snippet.cxx)

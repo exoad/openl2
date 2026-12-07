@@ -55,11 +55,26 @@ The full example, with the work mode, standby and the health lines, is `examples
 
 Each is its own header, pure unless it says otherwise, and every status it returns says why in words.
 
-- `openl2_health.hxx`: `Inside` reads the state every point packet carries (both motor periods, the dirty index, the APD and laser voltages, the APD and IMU temperatures, the packet rate) against bands you can replace, and tells a motor spinning up from a fault. `Health` counts what was malformed by kind, IMU sequence gaps and stamps that did not advance, and says how long the stream has been silent. `readSweep` reads a point packet's header without its points.
+- `openl2_health.hxx`: `Inside` reads the state every point packet carries (both motor periods, the dirty index, the APD and laser voltages, the APD and IMU temperatures, the packet rate) against bands you can replace, and tells a motor spinning up from a fault. `warmupWords` shows warm-up progress at the L2's usual 45 C APD working point, and `warm` gates on it; pass another target if your unit settles elsewhere. `Health` counts what was malformed by kind, IMU sequence gaps and stamps that did not advance, and says how long the stream has been silent. `readSweep` reads a point packet's header without its points.
 - `openl2_host.hxx`: `monoNowS`, and `Stamper`, which puts the kernel's receive time (`SO_TIMESTAMPNS`, Linux) on the monotonic clock and falls back to the read's own time when the wall clock steps. `StandbyGuard` sends standby when it goes out of scope; a signal skips destructors, so catch `SIGINT` and `SIGTERM` and return from `main`.
 - `openl2_floor.hxx`: `FloorSampler` gathers points and IMU samples while the lidar stands still; `checkMount` fits the floor (RANSAC, then least squares) and reports height, pitch and roll beside the IMU's gravity, with how far apart they are.
 - `openl2_turn.hxx`: `TurnBuilder` gathers whole turns, each point with its packet's host-clock time and the IMU samples seen while the turn was open; `take` gives a turn a wrap closed, `flush` the partial one the stream ends on.
-- `openl2_capture.hxx`: `CaptureReader` and `CaptureWriter` for the length-prefixed `.l2cap` captures the tests use; the `openl2_replay` example feeds one through `Health` and `TurnBuilder`.
+- `openl2_capture.hxx`: `CaptureReader` and `CaptureWriter` for the length-prefixed `.l2cap` captures the tests use; the `openl2_replay` example feeds one through `Health` and `TurnBuilder`, and `openl2_capture_info` prints a capture's datagram and packet totals, plain or with `--json`.
+
+## JSON summaries
+
+`openl2_capture_info --json` prints one object:
+
+- `capture`, `datagrams`, `packets`, `pointPackets`, `point2DPackets`, `imuPackets`, `otherPackets`, `emptyDatagrams`, `payloadBytes`.
+
+`openl2_replay --json` prints one object and no human lines:
+
+- Replay: `capture`, `mode` (`fixed` or `real-time`), `stepS`, `waitWarm`, `datagrams`, `payloadBytes`.
+- Turns: `turns`, `turnPoints`, `turnPackets`, `turnImuSamples`, `turnImuLost`, `skippedTurns`.
+- Warm: `warm.targetC`, `warm.apdC` (`null` before an APD reading), `warm.ready`, `warm.words`.
+- Health: `health.pointPackets`, `health.imuPackets`, `health.bad`, `health.imuGaps`, `health.imuLost`, `health.staleStamps`, `health.silentS` (`-1` before any packet), `health.words`.
+
+The `json_fields` test checks these fields against the fixture capture.
 
 ## Points
 
@@ -86,17 +101,19 @@ cmake -S . -B build && cmake --build build
 ./build/test_openl2
 ./build/openl2_read    # host needs 192.168.1.2; the lidar is 192.168.1.62
 ./build/openl2_read --record capture.l2cap   # write each received datagram
-./build/openl2_replay tests/fixtures/l2_turns.l2cap   # --step <s> or --real-time
+./build/openl2_replay tests/fixtures/l2_turns.l2cap   # --step <s>, --real-time, --turns <n>, --wait-warm [--warm-target <C>]
+./build/openl2_replay tests/fixtures/l2_turns.l2cap --json              # one-line summary
+./build/openl2_capture_info tests/fixtures/l2_turns.l2cap          # --json for scripting
 ```
 
-To use it from another CMake project, install it and link the target (the version is 0.4.1):
+To use it from another CMake project, install it and link the target (the version is 0.4.2):
 
 ```sh
 cmake --install build --prefix /usr/local
 ```
 
 ```cmake
-find_package(openl2 0.4.1 REQUIRED)
+find_package(openl2 0.4.2 REQUIRED)
 target_link_libraries(app PRIVATE openl2::openl2)
 ```
 

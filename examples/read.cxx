@@ -186,7 +186,10 @@ Int32 main(Int32 argc, Char** argv)
             health.datagram(bytes.data(), bytes.size(), now, [&](const openl2::Sweep& s) { inside.sweep(s, now); });
             if(now - saidAt >= 5.0)
             {
-                std::printf("inside: %s\nstream: %s\n", inside.words(now).c_str(), health.words(now).c_str());
+                std::printf("inside: %s\nwarmup: %s\nstream: %s\n",
+                            inside.words(now).c_str(),
+                            inside.warmupWords(now).c_str(),
+                            health.words(now).c_str());
                 saidAt = now;
             }
             openl2::eachPacket(bytes, [&](const UInt8* p, Size len) {
