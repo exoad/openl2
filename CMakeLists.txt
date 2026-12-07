@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Jiaming Meng (exoad)
 
 cmake_minimum_required(VERSION 3.21)
-project(openl2 VERSION 0.3.0 LANGUAGES CXX)
+project(openl2 VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,7 +42,7 @@ if(OPENL2_BUILD_TESTS)
   target_compile_options(test_openl2 PRIVATE ${OPENL2_WARN})
   add_test(NAME openl2 COMMAND test_openl2)
 
-  foreach(t health host floor)
+  foreach(t health host floor turn)
     add_executable(test_${t} tests/test_${t}.cxx)
     target_link_libraries(test_${t} PRIVATE openl2)
     target_compile_options(test_${t} PRIVATE ${OPENL2_WARN})
@@ -95,7 +95,7 @@ if(OPENL2_INSTALL)
 
   install(TARGETS openl2 EXPORT openl2Targets)
   install(FILES include/openl2.hxx include/openl2_types.hxx include/openl2_health.hxx
-    include/openl2_host.hxx include/openl2_floor.hxx
+    include/openl2_host.hxx include/openl2_floor.hxx include/openl2_turn.hxx
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
   install(EXPORT openl2Targets NAMESPACE openl2:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/openl2)
 

@@ -6,7 +6,7 @@
 
 <p align="center">A refined open source driver for Unitree's L2 4D LiDAR</p>
 
-A header-only C++20 decoder and command builder for the L2's UDP protocol, with stream-health, host-clock and mount-check helpers and a Linux example. No ROS, no vendor library: standard C++ only.
+A header-only C++20 decoder and command builder for the L2's UDP protocol, with stream-health, host-clock, mount-check and turn-assembly helpers (`openl2_turn.hxx`) and a Linux example. No ROS, no vendor library: standard C++ only.
 
 Requirements: a C++20 compiler with `std::bit_cast` (GCC 11 or newer, Clang 14 or newer) and, to build the tests, CMake 3.21 or newer.
 
@@ -57,6 +57,7 @@ Each is its own header, pure unless it says otherwise, and every status it retur
 - `openl2_health.hxx`: `Inside` reads the state every point packet carries (both motor periods, the dirty index, the APD and laser voltages, the APD and IMU temperatures, the packet rate) against bands you can replace, and tells a motor spinning up from a fault. `Health` counts what was malformed by kind, IMU sequence gaps and stamps that did not advance, and says how long the stream has been silent. `readSweep` reads a point packet's header without its points.
 - `openl2_host.hxx`: `monoNowS`, and `Stamper`, which puts the kernel's receive time (`SO_TIMESTAMPNS`, Linux) on the monotonic clock and falls back to the read's own time when the wall clock steps. `StandbyGuard` sends standby when it goes out of scope; a signal skips destructors, so catch `SIGINT` and `SIGTERM` and return from `main`.
 - `openl2_floor.hxx`: `FloorSampler` gathers points and IMU samples while the lidar stands still; `checkMount` fits the floor (RANSAC, then least squares) and reports height, pitch and roll beside the IMU's gravity, with how far apart they are.
+- `openl2_turn.hxx`: `TurnBuilder` gathers whole turns, each point with its packet's host-clock time and the IMU samples seen while the turn was open; `take` gives a turn a wrap closed, `flush` the partial one the stream ends on.
 
 ## Points
 
@@ -84,7 +85,7 @@ cmake -S . -B build && cmake --build build
 ./build/openl2_read    # host needs 192.168.1.2; the lidar is 192.168.1.62
 ```
 
-To use it from another CMake project, install it and link the target (the version is 0.3.0):
+To use it from another CMake project, install it and link the target (the version is 0.4.0):
 
 ```sh
 cmake --install build --prefix /usr/local

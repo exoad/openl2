@@ -5,6 +5,7 @@
 #include <openl2_floor.hxx>
 #include <openl2_health.hxx>
 #include <openl2_host.hxx>
+#include <openl2_turn.hxx>
 
 using Size = int;
 using Str = int;
@@ -20,7 +21,9 @@ struct UniqPtr {};
 int main()
 {
   const openl2::Frame f = openl2::standby();
+  openl2::TurnBuilder turns;
+  const openl2::Turn t = turns.flush();
   Size n = static_cast<Size>(f.size());
   Str s = n;
-  return s == 0 ? 1 : 0;
+  return s == 0 || !t.empty() ? 1 : 0;
 }
