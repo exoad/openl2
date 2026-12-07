@@ -87,6 +87,12 @@ namespace openl2
           });
       }
 
+      // The same datagram, as a view over its bytes.
+      Void add(ByteSpan bytes, Float64 atS)
+      {
+          add(bytes.data(), bytes.size(), atS);
+      }
+
       // A wrap has closed a turn since the last take().
       [[nodiscard]] Bool complete() const
       {

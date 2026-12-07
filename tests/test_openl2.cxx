@@ -219,6 +219,13 @@ namespace
           "  every one's crc is over its data alone - over header and data, none matches"
       );
 
+      openl2::Decoded viaSpan;
+      check(
+          openl2::readPoints(openl2::ByteSpan(l2fixture::BYTES[1]), viaSpan)
+              && viaSpan.kept == l2fixture::KEPT[1],
+          "a real packet reads the same through a std::span"
+      );
+
       openl2::Decoded d0;
       d0.kept = 99;
       check(
@@ -553,6 +560,11 @@ namespace
           s.seq == 87 && s.stampSec == 1730191291u && s.stampNsec == 304411172u,
           "  seq 87, its stamp"
       );
+      openl2::Imu viaSpan;
+      check(
+          openl2::readImu(openl2::ByteSpan(GOLDEN_IMU), viaSpan) && viaSpan.seq == s.seq,
+          "  and through a std::span"
+      );
       check(
           s.quatWxyz[0] == -0.3645f && s.quatWxyz[1] == 0.0077f && s.quatWxyz[2] == 0.0099f
               && s.quatWxyz[3] == 0.9293f,
@@ -675,6 +687,10 @@ namespace
       check(
           openl2::readPoints2D(twoRight.data(), twoRight.size(), *d2),
           "a whole 2D packet of 5536 bytes reads"
+      );
+      check(
+          openl2::readPoints2D(openl2::ByteSpan(twoRight), *d2),
+          "  and through a std::span"
       );
       check(
           openl2::readHeader(twoHeader.data(), twoHeader.size(), h)
@@ -1023,6 +1039,18 @@ namespace
       check(
           w.packets == 2 && w.leftover == 0,
           "68 bytes split into two whole packets, nothing left over"
+      );
+      const openl2::Walked viaSpan = openl2::eachPacket(
+          openl2::ByteSpan(REAL_CONFIG_REPLY),
+          [](const UInt8*, Size) {}
+      );
+      check(
+          viaSpan.packets == 2 && viaSpan.leftover == 0,
+          "the same datagram walks through a std::span"
+      );
+      check(
+          openl2::packetAt(openl2::ByteSpan(REAL_CONFIG_REPLY)) == 28,
+          "  and packetAt gives its first packet's size"
       );
       if(packets.size() != 2)
       {

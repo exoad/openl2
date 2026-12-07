@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Jiaming Meng (exoad)
 
 #include "openl2.hxx"
+#include "openl2_capture.hxx"
 #include "openl2_health.hxx"
 #include "openl2_host.hxx"
 
@@ -23,6 +24,11 @@ namespace
   Void onSignal(Int32)
   {
       stopRequested = 1;
+  }
+
+  Void usage(CharSeq program)
+  {
+      std::printf("usage: %s [--record capture.l2cap]\n", program);
   }
 
   sockaddr_in addrOf(CharSeq ip, UInt16 port)
@@ -59,8 +65,9 @@ namespace
       while(openl2::monoNowS() < end)
       {
           const Size n = receive(fd, buf.data(), buf.size(), 200);
+          const openl2::ByteSpan bytes(buf.data(), n);
           Bool got = false;
-          openl2::eachPacket(buf.data(), n, [&](const UInt8* p, Size len) {
+          openl2::eachPacket(bytes, [&](const UInt8* p, Size len) {
               got = got || openl2::readWorkModeReport(p, len, mode);
           });
           if(got)
@@ -83,9 +90,26 @@ namespace
   };
 }
 
-Int32 main()
+Int32 main(Int32 argc, Char** argv)
 {
     constexpr UInt32 WANTED_MODE = openl2::WORK_WIDE_FOV;   // mode 1
+
+    Bool recording = false;
+    Str recordPath;
+    for(Int32 i = 1; i < argc; ++i)
+    {
+        const Str arg = argv[i];
+        if(arg == "--record" && !recording && i + 1 < argc)
+        {
+            recording = true;
+            recordPath = argv[++i];
+        }
+        else
+        {
+            usage(argv[0]);
+            return 2;
+        }
+    }
 
     const Int32 fd = socket(AF_INET, SOCK_DGRAM, 0);
     if(fd < 0)
@@ -116,11 +140,24 @@ Int32 main()
         return 0;
     }
 
+    UniqPtr<CaptureWriter> capture;
+    if(recording)
+    {
+        capture = makeUniq<CaptureWriter>(recordPath);
+        if(!capture->ok())
+        {
+            std::fprintf(stderr, "record: %s\n", capture->why().c_str());
+            return 2;
+        }
+        std::printf("recording to %s\n", recordPath.c_str());
+    }
+
     std::signal(SIGINT, onSignal);
     std::signal(SIGTERM, onSignal);
     const openl2::Frame go = openl2::start();
     send(fd, lidar, go.data(), go.size());
     std::printf("started; Ctrl-C to stop\n");
+    Bool recordFailed = false;
     {
         // Standby when this scope ends, however the loop is left.
         openl2::StandbyGuard guard([&](const openl2::Frame& f) {
@@ -136,18 +173,26 @@ Int32 main()
         while(stopRequested == 0)
         {
             const Size n = receive(fd, buf.data(), buf.size(), 200);
+            const openl2::ByteSpan bytes(buf.data(), n);
+            if(capture != nullptr && n > 0u && !capture->write(bytes))
+            {
+                std::fprintf(stderr, "record: %s\n", capture->why().c_str());
+                recordFailed = true;
+                break;
+            }
             // Stamped here, once per datagram: the lidar's own stamps run at about
             // half real time and drift with temperature.
             const Float64 now = openl2::monoNowS();
-            health.datagram(buf.data(), n, now, [&](const openl2::Sweep& s) { inside.sweep(s, now); });
+            health.datagram(bytes.data(), bytes.size(), now, [&](const openl2::Sweep& s) { inside.sweep(s, now); });
             if(now - saidAt >= 5.0)
             {
                 std::printf("inside: %s\nstream: %s\n", inside.words(now).c_str(), health.words(now).c_str());
                 saidAt = now;
             }
-            openl2::eachPacket(buf.data(), n, [&](const UInt8* p, Size len) {
+            openl2::eachPacket(bytes, [&](const UInt8* p, Size len) {
+                const openl2::ByteSpan packet(p, len);
                 openl2::Imu imu;
-                if(openl2::readPoints(p, len, *sweep))
+                if(openl2::readPoints(packet, *sweep))
                 {
                     const Float32 angle = sweep->sweep.hAngleStartRad;
                     if(rev.packets > 0 && angle < rev.lastAngle)
@@ -166,7 +211,7 @@ Int32 main()
                     rev.points += sweep->kept;
                     ++rev.packets;
                 }
-                else if(openl2::readImu(p, len, imu))
+                else if(openl2::readImu(packet, imu))
                 {
                     if(rev.lastImuSeq.has_value())
                     {
@@ -179,5 +224,5 @@ Int32 main()
         }
     }
     close(fd);
-    return 0;
+    return recordFailed ? 1 : 0;
 }

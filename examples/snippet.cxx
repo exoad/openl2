@@ -25,8 +25,9 @@ int main()
   for(;;)
   {
     const ssize_t n = recv(fd, buf, sizeof buf, 0);
-    openl2::eachPacket(buf, n, [&](const std::uint8_t* p, std::size_t len) {
-      if(openl2::readPoints(p, len, sweep)) std::printf("%zu points\n", sweep.kept);
+    const auto bytes = openl2::ByteSpan(buf, static_cast<openl2::Size>(n));
+    openl2::eachPacket(bytes, [&](const std::uint8_t* p, std::size_t len) {
+      if(openl2::readPoints(openl2::ByteSpan(p, len), sweep)) std::printf("%zu points\n", sweep.kept);
     });
   }
 }

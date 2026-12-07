@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -28,6 +29,7 @@ namespace openl2
   using Void = void;
   using Char = char;
   using CharSeq = const char*;
+  using ByteSpan = std::span<const UInt8>;
   using Str = std::string;
 
   template<typename T>

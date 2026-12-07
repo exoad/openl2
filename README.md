@@ -41,8 +41,9 @@ int main()
   for(;;)
   {
     const ssize_t n = recv(fd, buf, sizeof buf, 0);
-    openl2::eachPacket(buf, n, [&](const std::uint8_t* p, std::size_t len) {
-      if(openl2::readPoints(p, len, sweep)) std::printf("%zu points\n", sweep.kept);
+    const auto bytes = openl2::ByteSpan(buf, static_cast<openl2::Size>(n));
+    openl2::eachPacket(bytes, [&](const std::uint8_t* p, std::size_t len) {
+      if(openl2::readPoints(openl2::ByteSpan(p, len), sweep)) std::printf("%zu points\n", sweep.kept);
     });
   }
 }
@@ -58,6 +59,7 @@ Each is its own header, pure unless it says otherwise, and every status it retur
 - `openl2_host.hxx`: `monoNowS`, and `Stamper`, which puts the kernel's receive time (`SO_TIMESTAMPNS`, Linux) on the monotonic clock and falls back to the read's own time when the wall clock steps. `StandbyGuard` sends standby when it goes out of scope; a signal skips destructors, so catch `SIGINT` and `SIGTERM` and return from `main`.
 - `openl2_floor.hxx`: `FloorSampler` gathers points and IMU samples while the lidar stands still; `checkMount` fits the floor (RANSAC, then least squares) and reports height, pitch and roll beside the IMU's gravity, with how far apart they are.
 - `openl2_turn.hxx`: `TurnBuilder` gathers whole turns, each point with its packet's host-clock time and the IMU samples seen while the turn was open; `take` gives a turn a wrap closed, `flush` the partial one the stream ends on.
+- `openl2_capture.hxx`: `CaptureReader` and `CaptureWriter` for the length-prefixed `.l2cap` captures the tests use; the `openl2_replay` example feeds one through `Health` and `TurnBuilder`.
 
 ## Points
 
@@ -83,16 +85,18 @@ $$
 cmake -S . -B build && cmake --build build
 ./build/test_openl2
 ./build/openl2_read    # host needs 192.168.1.2; the lidar is 192.168.1.62
+./build/openl2_read --record capture.l2cap   # write each received datagram
+./build/openl2_replay tests/fixtures/l2_turns.l2cap   # --step <s> or --real-time
 ```
 
-To use it from another CMake project, install it and link the target (the version is 0.4.0):
+To use it from another CMake project, install it and link the target (the version is 0.4.1):
 
 ```sh
 cmake --install build --prefix /usr/local
 ```
 
 ```cmake
-find_package(openl2 0.2 REQUIRED)
+find_package(openl2 0.4.1 REQUIRED)
 target_link_libraries(app PRIVATE openl2::openl2)
 ```
 

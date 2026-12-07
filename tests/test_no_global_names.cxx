@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Jiaming Meng (exoad)
 
 #include <openl2.hxx>
+#include <openl2_capture.hxx>
 #include <openl2_floor.hxx>
 #include <openl2_health.hxx>
 #include <openl2_host.hxx>

@@ -8,6 +8,7 @@
 
 #include <bit>
 #include <cmath>
+#include <utility>
 
 namespace openl2
 {
@@ -327,6 +328,11 @@ namespace openl2
       return size;
   }
 
+  [[nodiscard]] constexpr Size packetAt(ByteSpan bytes)
+  {
+      return packetAt(bytes.data(), bytes.size());
+  }
+
   struct Walked
   {
       Size packets = 0;
@@ -352,6 +358,12 @@ namespace openl2
       }
       w.leftover = len - at;
       return w;
+  }
+
+  template<typename Each>
+  constexpr Walked eachPacket(ByteSpan bytes, Each&& each)
+  {
+      return eachPacket(bytes.data(), bytes.size(), std::forward<Each>(each));
   }
 
   [[nodiscard]] constexpr Bool dataCrcOk(const UInt8* buf, Size len)
@@ -625,6 +637,11 @@ namespace openl2
       return true;
   }
 
+  [[nodiscard]] inline Bool readPoints(ByteSpan bytes, Decoded& out)
+  {
+      return readPoints(bytes.data(), bytes.size(), out);
+  }
+
   inline constexpr Size POINT_2D_PACKET_BYTES = 5536;
   inline constexpr Size POINTS_2D_PER_PACKET = 1800;
 
@@ -695,6 +712,11 @@ namespace openl2
       return true;
   }
 
+  [[nodiscard]] inline Bool readPoints2D(ByteSpan bytes, Decoded2D& out)
+  {
+      return readPoints2D(bytes.data(), bytes.size(), out);
+  }
+
   inline constexpr Size IMU_PACKET_BYTES = 80;
 
   inline constexpr Array<Size, 4> QUAT_WIRE_WXYZ = {0, 1, 2, 3};
@@ -736,6 +758,11 @@ namespace openl2
       }
       out = s;
       return true;
+  }
+
+  [[nodiscard]] constexpr Bool readImu(ByteSpan bytes, Imu& out)
+  {
+      return readImu(bytes.data(), bytes.size(), out);
   }
 
   inline constexpr UInt32 IMU_SEQ_MODULUS = 1024;

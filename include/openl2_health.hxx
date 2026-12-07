@@ -280,6 +280,11 @@ namespace openl2
       return true;
   }
 
+  [[nodiscard]] inline Bool readSweep(ByteSpan bytes, Sweep& out, Kind* why = nullptr)
+  {
+      return readSweep(bytes.data(), bytes.size(), out, why);
+  }
+
   // The inside state every point packet carries: motor periods, dirty index, voltages, temperatures, and the rate.
   // A reading is a running mean over about SMOOTH_S of settled packets; spin-up packets are counted, never judged.
   class Inside

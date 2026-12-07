@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Jiaming Meng (exoad)
 
 cmake_minimum_required(VERSION 3.21)
-project(openl2 VERSION 0.4.0 LANGUAGES CXX)
+project(openl2 VERSION 0.4.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,7 +42,7 @@ if(OPENL2_BUILD_TESTS)
   target_compile_options(test_openl2 PRIVATE ${OPENL2_WARN})
   add_test(NAME openl2 COMMAND test_openl2)
 
-  foreach(t health host floor turn)
+  foreach(t health host floor turn capture)
     add_executable(test_${t} tests/test_${t}.cxx)
     target_link_libraries(test_${t} PRIVATE openl2)
     target_compile_options(test_${t} PRIVATE ${OPENL2_WARN})
@@ -53,6 +53,15 @@ if(OPENL2_BUILD_TESTS)
   target_link_libraries(test_no_global_names PRIVATE openl2)
   target_compile_options(test_no_global_names PRIVATE ${OPENL2_WARN})
   add_test(NAME no_global_names COMMAND test_no_global_names)
+
+  add_executable(openl2_replay examples/replay.cxx)
+  target_link_libraries(openl2_replay PRIVATE openl2)
+  target_compile_options(openl2_replay PRIVATE ${OPENL2_WARN})
+  add_test(NAME replay COMMAND openl2_replay ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/l2_turns.l2cap)
+  set_tests_properties(replay PROPERTIES PASS_REGULAR_EXPRESSION "turn 1")
+  add_test(NAME replay_options COMMAND openl2_replay
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/l2_turns.l2cap --step 0.0001 --real-time)
+  set_tests_properties(replay_options PROPERTIES PASS_REGULAR_EXPRESSION "turn 1")
 
   if(UNIX)
     add_library(openl2_snippet OBJECT examples/snippet.cxx)
@@ -96,6 +105,7 @@ if(OPENL2_INSTALL)
   install(TARGETS openl2 EXPORT openl2Targets)
   install(FILES include/openl2.hxx include/openl2_types.hxx include/openl2_health.hxx
     include/openl2_host.hxx include/openl2_floor.hxx include/openl2_turn.hxx
+    include/openl2_capture.hxx
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
   install(EXPORT openl2Targets NAMESPACE openl2:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/openl2)
 

@@ -542,7 +542,8 @@ namespace
       both.insert(both.end(), packets[wrap].bytes.begin(), packets[wrap].bytes.end());
 
       TurnBuilder b;
-      b.add(both.data(), both.size(), 1.0);
+      // Through the span overload: one datagram, two packets.
+      b.add(ByteSpan(both), 1.0);
       check(b.complete() && b.completed() == 1, "the second packet's angle falls: one turn closed");
       const Turn first = b.take();
       check(first.wrapped && first.packets == 1 && first.points.size() == packets[wrap - 1].kept,

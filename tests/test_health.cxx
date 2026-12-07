@@ -158,6 +158,8 @@ namespace
       Sweep s;
       Kind why = Kind::KIND_IMU;
       check(readSweep(p.data(), p.size(), s, &why), "it reads");
+      Sweep viaSpan;
+      check(readSweep(ByteSpan(p), viaSpan) && viaSpan.seq == s.seq, "  and through a std::span");
       Decoded full;
       check(readPoints(p.data(), p.size(), full), "  as readPoints does");
       check(s.seq == full.sweep.seq && s.downRotationUs == full.sweep.downRotationUs, "  to the same header");
